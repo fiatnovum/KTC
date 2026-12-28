@@ -1177,7 +1177,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
                     "No toolchanger specified and more than one available."
                     + f" Available toolchangers: {self.all_toolchangers.keys()}"
                     )
-            toolchanger = self.all_toolchangers[0]
+            toolchanger = self.default_toolchanger
         return toolchanger
 
     def traverse_tools_from_deepest(self, func):

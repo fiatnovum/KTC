@@ -114,6 +114,11 @@ class TestKtc(KtcTestCase):
             self.harness.run_gcode("KTC_T0")
             mock_select.assert_called_once_with(final_selected=True)
 
+    def test_get_toolchanger_from_gcmd_defaults_to_default_toolchanger(self) -> None:
+        """Verify omitting TOOLCHANGER= returns default_toolchanger instead of indexing dict with 0."""
+        self.harness.run_gcode("KTC_TOOLCHANGER_SET_SELECTED_TOOL TOOL=0")
+        self.assertEqual(self.ktc.default_toolchanger.selected_tool, self.tool0)
+
 
 if __name__ == "__main__":
     unittest.main()
