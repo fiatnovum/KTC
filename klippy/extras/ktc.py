@@ -303,7 +303,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
                     self._registered_toolnumbers.append(tool.number)
                     self.gcode.register_command(
                         "KTC_T" + str(tool.number),
-                        tool.select,
+                        tool.cmd_SelectTool,
                         False,
                         "Select tool " + tool.name + " with number " + str(tool.number),
                     )

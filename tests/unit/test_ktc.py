@@ -106,6 +106,14 @@ class TestKtc(KtcTestCase):
         self.assertEqual(self.ktc.default_toolchanger.selected_tool, self.ktc.TOOL_NONE)
         self.assertEqual(self.ktc.active_tool, self.ktc.TOOL_NONE)
 
+    def test_ktc_t_command_uses_cmd_select_tool(self) -> None:
+        """Verify KTC_T# registers cmd_SelectTool and passes final_selected=True."""
+        from unittest.mock import patch
+
+        with patch.object(self.tool0, "select") as mock_select:
+            self.harness.run_gcode("KTC_T0")
+            mock_select.assert_called_once_with(final_selected=True)
+
 
 if __name__ == "__main__":
     unittest.main()
