@@ -1027,8 +1027,8 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
             if set_tool in self.all_tools_by_number:
                 if not overwite:
                     raise gcmd.error(
-                        f"Tool number {set_tool} is already used"
-                        + "by tool {self.all_tools_by_number[set_tool].name}."
+                        f"Tool number {set_tool} is already used by tool"
+                        + f" {self.all_tools_by_number[set_tool].name}."
                         + " Use OVERWRITE=1 to overwrite."
                     )
                 else:
