@@ -682,30 +682,122 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
         )
 
         for name in heater_names:
-            self._temperature_wait_with_tolerance(name, tolerance)
+            self._temperature_wait_with_tolerance(name, tolerance, tool=tool)
+
+    def _is_safety_error_active(
+        self, tool: typing.Optional["ktc_tool.KtcTool"] = None
+    ) -> bool:
+        """Returns True if KTC, the given tool, or its toolchanger is in ERROR state."""
+        if self.state == self.StateType.ERROR:
+            return True
+        if tool is not None and tool not in self.INVALID_TOOLS:
+            if tool.state == self.StateType.ERROR:
+                return True
+            tc = getattr(tool, "toolchanger", None)
+            if tc is not None and tc.state == tc.StateType.ERROR:
+                return True
+        else:
+            for tc in self.all_toolchangers.values():
+                if tc.state == tc.StateType.ERROR:
+                    return True
+        return False
 
     def _temperature_wait_with_tolerance(
-        self, heater_name, tolerance
+        self,
+        heater_name,
+        tolerance,
+        tool: typing.Optional["ktc_tool.KtcTool"] = None,
     ):  # pylint: disable=invalid-name
-        curtime = self.printer.get_reactor().monotonic()
-        target_temp = float(
-            self.printer.lookup_object(heater_name).get_status(curtime)["target"]
+        reactor = self.printer.get_reactor()
+        heater_obj = self.printer.lookup_object(heater_name)
+        curtime = reactor.monotonic()
+        target_temp = float(heater_obj.get_status(curtime)["target"])
+
+        if target_temp <= LOWEST_ALLOWED_TEMPERATURE_TO_WAIT_FOR:
+            return
+
+        if self._is_safety_error_active(tool):
+            raise self.printer.command_error(
+                f"KTC SAFETY: Aborting temperature wait for heater {heater_name} "
+                "because toolchanger is in ERROR state."
+            )
+
+        tc = getattr(tool, "toolchanger", None) if (tool is not None and tool not in self.INVALID_TOOLS) else None
+        safety = getattr(tc, "safety", None) if tc is not None else None
+        watch_drop_during_wait = (
+            safety is not None
+            and safety.enabled
+            and safety._in_toolchange
+            and safety.query_tool_present(tool) is True
+        )
+        drop_delay = safety._resolve_event_delay(tool=tool) if watch_drop_during_wait else 0.0
+        drop_detected_at: typing.Optional[float] = None
+
+        self.log.always(
+            f"Waiting for heater {heater_name} to reach {target_temp}"
+            + f" with a tolerance of {tolerance}."
         )
 
-        if target_temp > LOWEST_ALLOWED_TEMPERATURE_TO_WAIT_FOR:
-            self.log.always(
-                f"Waiting for heater {heater_name} to reach {target_temp}"
-                + f" with a tolerance of {tolerance}."
-            )
-            self.gcode.run_script_from_command(
-                "TEMPERATURE_WAIT SENSOR="
-                + heater_name
-                + " MINIMUM="
-                + str(target_temp - tolerance)
-                + " MAXIMUM="
-                + str(target_temp + tolerance)
-            )
-            self.log.always("Wait for heater " + heater_name + " complete.")
+        while True:
+            curtime = reactor.monotonic()
+
+            # Check if a safety error occurred (e.g. from KtcSafety callback/timer)
+            if self._is_safety_error_active(tool):
+                raise self.printer.command_error(
+                    f"KTC SAFETY: Aborting temperature wait for heater {heater_name} "
+                    "due to safety ERROR state."
+                )
+
+            # Check if Klipper shut down
+            is_shutdown = getattr(self.printer, "is_shutdown", None)
+            if callable(is_shutdown) and is_shutdown():
+                raise self.printer.command_error(
+                    f"Aborting temperature wait for heater {heater_name} due to printer shutdown."
+                )
+
+            # If waiting inside a toolchange after the tool was already physically attached,
+            # monitor for unexpected tool drop instead of waiting until heating completes.
+            if watch_drop_during_wait and safety is not None and safety.enabled:
+                is_present = safety.query_tool_present(tool)
+                if is_present is False:
+                    if drop_detected_at is None:
+                        drop_detected_at = curtime
+                    if curtime - drop_detected_at >= drop_delay:
+                        safety._execute_tool_drop(
+                            curtime, tool, "while waiting for heater"
+                        )
+                        raise self.printer.command_error(
+                            f"KTC SAFETY: Aborting temperature wait for heater {heater_name} "
+                            f"due to tool drop on '{tool.name}'."
+                        )
+                elif is_present is True:
+                    drop_detected_at = None
+
+            status = heater_obj.get_status(curtime)
+            target_temp = float(status["target"])
+            if target_temp <= LOWEST_ALLOWED_TEMPERATURE_TO_WAIT_FOR:
+                self.log.always(
+                    f"Wait for heater {heater_name} ended because target temperature was lowered to {target_temp}."
+                )
+                return
+
+            if hasattr(heater_obj, "get_temp"):
+                current_temp, _ = heater_obj.get_temp(curtime)
+            else:
+                current_temp = float(status["temperature"])
+
+            min_temp = target_temp - tolerance
+            max_temp = target_temp + tolerance
+            if min_temp <= current_temp <= max_temp:
+                break
+
+            pause_duration = 0.25
+            if drop_detected_at is not None and drop_delay > 0.0:
+                remaining = drop_delay - (curtime - drop_detected_at)
+                pause_duration = max(0.05, min(0.1, remaining))
+            reactor.pause(curtime + pause_duration)
+
+        self.log.always("Wait for heater " + heater_name + " complete.")
 
     cmd_KTC_TOOL_SET_TEMPERATURE_help = (
         "[TOOL=<name> | T=<index>] [ACTV_TMP=<temperature>] [STDB_TMP=<temperature>]"

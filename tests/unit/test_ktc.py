@@ -66,7 +66,7 @@ class TestKtc(KtcTestCase):
     def test_temperature_wait_with_tolerance(self) -> None:
         """Verify KTC_TEMPERATURE_WAIT_WITH_TOLERANCE accepts int and float tolerance."""
         heater = self.harness.printer.heaters.lookup_heater("extruder")
-        heater.target_temp = 200.0
+        heater.set_temp(200.0)
         # Integer tolerance
         self.harness.run_gcode("KTC_TEMPERATURE_WAIT_WITH_TOLERANCE TOOL=0 TOLERANCE=2")
         # Float tolerance
