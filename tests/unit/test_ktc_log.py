@@ -90,6 +90,22 @@ class TestKtcLog(KtcTestCase):
         self.log.cmd_KTC_RESET_PRINT_STATS(gcmd)
         self.assertEqual(self.log.print_changer_stats["default"].engages, 10)
 
+    def test_increase_tool_time_diff_accumulates_time(self) -> None:
+        """Verify _increase_tool_time_diff writes updated elapsed time back to tool_stats."""
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        tool = SimpleNamespace(name="0")
+        self.log.tool_stats["0"] = ToolStatisticsClass()
+        self.log.tool_stats["0"].start_time_selected = 100
+        self.log.tool_stats["0"].time_selected = 5.0
+
+        with patch("klippy.extras.ktc_log.time.time", return_value=112.5):
+            self.log._increase_tool_time_diff(tool, "time_selected")
+
+        self.assertEqual(self.log.tool_stats["0"].time_selected, 17.5)
+        self.assertEqual(self.log.tool_stats["0"].start_time_selected, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

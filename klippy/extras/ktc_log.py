@@ -731,6 +731,7 @@ class KtcLog:
 
             final_time = getattr(self.tool_stats[tool.name], final_time_key, 0)
             final_time += time_spent
+            setattr(self.tool_stats[tool.name], final_time_key, final_time)
 
             setattr(self.tool_stats[tool.name], "start_" + final_time_key, 0)
         except Exception as e:
