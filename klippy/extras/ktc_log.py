@@ -284,7 +284,7 @@ class KtcLog:
     ####################################
     # STATISTICS RESET METHODS       #
     ####################################
-    def (self):
+    def _reset_statistics(self):
         """Reset all the statistics to 0"""
         self.always("Reseting KTC statistics.")
 
