@@ -284,12 +284,12 @@ class KtcLog:
     ####################################
     # STATISTICS RESET METHODS       #
     ####################################
-    def _reset_statistics(self):
+    def (self):
         """Reset all the statistics to 0"""
         self.always("Reseting KTC statistics.")
 
         self.changer_stats = {}
-        for changer in self.printer.lookup_objects("ktc_tool_changer"):
+        for changer in self.printer.lookup_objects("ktc_toolchanger"):
             self.changer_stats[str(changer[0]).split(" ", 1)[1]] = ChangerStatisticsClass()
 
         self.tool_stats = {}
@@ -431,7 +431,7 @@ class KtcLog:
         changer_stats = ChangerStatisticsClass()
         if changer_name is None or changer_name == "":
             # Add up all the stats for all changers
-            for item in self.printer.lookup_objects("ktc_tool_changer"):
+            for item in self.printer.lookup_objects("ktc_toolchanger"):
                 item_name = str(item[0]).split(" ", 1)[1]
                 # Check if we display the stats for the start of the print or the total stats
                 if not since_print_start:
