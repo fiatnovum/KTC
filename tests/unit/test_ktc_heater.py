@@ -91,6 +91,30 @@ class TestKtcHeater(KtcTestCase):
         self.harness.advance_time(10.2)
         self.assertEqual(self.heater.target_temp, 0.0)
 
+    def test_log_is_cached_not_looked_up_on_property_writes(self) -> None:
+        """Verify KtcHeater caches self.log instead of calling lookup_object on writes."""
+        original_lookup = self.printer.lookup_object
+        ktc_log_lookups = 0
+
+        def counting_lookup(name, default=None):
+            nonlocal ktc_log_lookups
+            if name == "ktc_log":
+                ktc_log_lookups += 1
+            return original_lookup(name, default)
+
+        self.printer.lookup_object = counting_lookup
+        try:
+            self.ktc_heater.active_to_standby_delay = 5.0
+            self.ktc_heater.standby_to_powerdown_delay = 10.0
+            self.ktc_heater.state = HeaterStateType.ACTIVE
+            self.ktc_heater.state = HeaterStateType.STANDBY
+            self.ktc_heater.state = HeaterStateType.OFF
+        finally:
+            self.printer.lookup_object = original_lookup
+
+        self.assertIs(self.ktc_heater.log, self.printer.lookup_object("ktc_log"))
+        self.assertEqual(ktc_log_lookups, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

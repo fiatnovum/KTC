@@ -249,6 +249,7 @@ class KtcHeater:
         self.printer: "klippy.Printer" = config.get_printer()
         self.name = typing.cast(str, config.get_name().split(" ", 1)[1])
         self.temperature_offset = 0.0
+        self.log = typing.cast("ktc_log.KtcLog", self.printer.lookup_object("ktc_log"))
 
         self._state = HeaterStateType.OFF
         # Timer to set temperature to standby temperature
@@ -285,11 +286,11 @@ class KtcHeater:
     @active_to_standby_delay.setter
     def active_to_standby_delay(self, value: float):
         self.__active_to_standby_delay = value
-        self.printer.lookup_object("ktc_log").trace(
+        self.log.trace(
             f"Setting heater_active_to_standby_delay to {value} for heater {self.name}"
         )
         if self.state == HeaterStateType.STANDBY:
-            self.printer.lookup_object("ktc_log").trace(
+            self.log.trace(
                 f"Setting timer for active to standby to {value} for heater {self.name}"
             )
             self.timer_heater_active_to_standby_delay.set_timer(value)
@@ -301,12 +302,12 @@ class KtcHeater:
     @standby_to_powerdown_delay.setter
     def standby_to_powerdown_delay(self, value: float):
         self.__standby_to_powerdown_delay = value
-        self.printer.lookup_object("ktc_log").trace(
+        self.log.trace(
             f"Setting timer for standby to powerdown to {value} for heater {self.name}"
             + f" with state {self.state}"
         )
         if self.state == HeaterStateType.OFF:
-            self.printer.lookup_object("ktc_log").trace("State is OFF")
+            self.log.trace("State is OFF")
             self.timer_heater_standby_to_powerdown_delay.set_timer(value)
 
     @property
@@ -318,7 +319,7 @@ class KtcHeater:
         """Set the state of the heater. The state can be OFF, STANDBY or ACTIVE.
         Disregard the previous state.
         Restart the timers if the state is changed to STANDBY."""
-        self.printer.lookup_object("ktc_log").trace(
+        self.log.trace(
             f"In heater.state.setter. Setting heater state to {value} for heater {self.name}"
         )
 
@@ -329,7 +330,7 @@ class KtcHeater:
             set_timer_to_standby(NEVER)
             set_timer_to_powerdown(NEVER)
             # Log the start of the heater
-            self.printer.lookup_object("ktc_log").trace(
+            self.log.trace(
                 f"Setting heater state to ACTIVE for heater {self.name}"
                 + f" with klippy heater {self.klippy_heater.name}"
                 + f" and heater_active_temp {self.heater_active_temp}"
@@ -337,20 +338,20 @@ class KtcHeater:
             self.klippy_heater.set_temp(self.heater_active_temp)
         elif value == HeaterStateType.STANDBY:
             if self._state != HeaterStateType.ACTIVE:
-                self.printer.lookup_object("ktc_log").trace(
+                self.log.trace(
                     "Heater state is set to STANDBY without being ACTIVE first."
                     + f" State is {self._state} for heater {self.name}"
                 )
                 set_timer_to_standby(NOW)
             else:
                 if self.timer_heater_active_to_standby_delay.counting_down:
-                    self.printer.lookup_object("ktc_log").trace(
+                    self.log.trace(
                         "Heater state is set to STANDBY while the active to "
                         + "standby timer is counting down."
                     )
                     set_timer_to_standby(NOW)
                 else:
-                    self.printer.lookup_object("ktc_log").trace(
+                    self.log.trace(
                         f"Setting heater state to STANDBY for heater {self.name}"
                         + f" with klippy heater {self.klippy_heater.name}"
                         + f" and delay {self.active_to_standby_delay}"
