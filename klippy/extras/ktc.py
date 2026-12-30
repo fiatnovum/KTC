@@ -287,8 +287,6 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
 
         for tc in self.all_toolchangers.values():
             self._tools_having_tc[tc.parent_tool] = tc
-            for tool in (self.TOOL_NONE, self.TOOL_UNKNOWN):
-                self.all_tools[tool.name] = tool
 
         for tool in (self.TOOL_NONE, self.TOOL_UNKNOWN):
             self.all_tools[tool.name] = tool
