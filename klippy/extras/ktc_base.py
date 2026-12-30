@@ -63,6 +63,21 @@ PARAMS_TO_INHERIT = {"_engage_gcode": "",
                      "_on_tool_dismount_gcode": "",
                      }
 
+# Inheritable parameters that hold G-code templates to compile and cache.
+GCODE_TEMPLATE_PARAMS = (
+    "_engage_gcode",
+    "_disengage_gcode",
+    "_init_gcode",
+    "_tool_select_gcode",
+    "_tool_deselect_gcode",
+    "_on_tool_drop_gcode",
+    "_on_reboot_tool_attached_gcode",
+    "_on_tool_change_error_gcode",
+    "_on_set_active_tool_gcode",
+    "_on_tool_mount_gcode",
+    "_on_tool_dismount_gcode",
+)
+
 class KtcConfigurableEnum(Enum):
     @classmethod
     def get_value_from_configuration(cls, config: 'configfile.ConfigWrapper', value_name: str,
@@ -101,6 +116,9 @@ class KtcBaseClass:
 
         self.force_deselect_when_parent_deselects: bool = None  # type: ignore
         self.parent_must_be_selected_on_deselect: bool = None  # type: ignore
+
+        self.gcode_macro: typing.Optional['klippy_gcode_macro.PrinterGCodeMacro'] = None
+        self._gcode_templates: dict[str, typing.Any] = {}
 
         # If this is a empty object then don't load the config.
         if config is None:
@@ -292,6 +310,79 @@ class KtcBaseClass:
             for attr, default_value in PARAMS_TO_INHERIT.items():
                 if getattr(self, attr) is None:
                     setattr(self, attr, default_value)
+
+        self.gcode_macro = typing.cast(
+            'klippy_gcode_macro.PrinterGCodeMacro',
+            self.printer.lookup_object("gcode_macro"),
+        )
+        self._compile_gcode_templates()
+
+    def _compile_gcode_templates(self):
+        """Compile and cache G-code templates for inherited template parameters."""
+        if self.gcode_macro is None:
+            self.gcode_macro = typing.cast(
+                'klippy_gcode_macro.PrinterGCodeMacro',
+                self.printer.lookup_object("gcode_macro"),
+            )
+        self._gcode_templates = {}
+        for attr in GCODE_TEMPLATE_PARAMS:
+            gcode_str = getattr(self, attr, None)
+            if gcode_str and gcode_str.strip():
+                self._gcode_templates[attr] = self.gcode_macro.load_template(
+                    self.config, "", gcode_str
+                )
+
+    def run_gcode_template(
+        self,
+        template_attr: typing.Optional[str] = None,
+        gcode_str: typing.Optional[str] = None,
+        myself: typing.Any = None,
+        toolchanger: typing.Any = None,
+        extra_context: typing.Optional[dict[str, typing.Any]] = None,
+    ) -> bool:
+        """Run a cached G-code template (by attribute name) or an ad-hoc gcode string.
+
+        Returns True if a template was executed, False if empty or blank.
+        """
+        template = None
+        if template_attr is not None:
+            raw = getattr(self, template_attr, None)
+            if not raw or not raw.strip():
+                return False
+            template = self._gcode_templates.get(template_attr)
+            if template is None:
+                if self.gcode_macro is None:
+                    self.gcode_macro = typing.cast(
+                        'klippy_gcode_macro.PrinterGCodeMacro',
+                        self.printer.lookup_object("gcode_macro"),
+                    )
+                template = self.gcode_macro.load_template(self.config, "", raw)
+                self._gcode_templates[template_attr] = template
+        elif gcode_str is not None:
+            if not gcode_str or not gcode_str.strip():
+                return False
+            if self.gcode_macro is None:
+                self.gcode_macro = typing.cast(
+                    'klippy_gcode_macro.PrinterGCodeMacro',
+                    self.printer.lookup_object("gcode_macro"),
+                )
+            template = self.gcode_macro.load_template(self.config, "", gcode_str)
+        else:
+            return False
+
+        context = template.create_template_context()
+        target = myself if myself is not None else self
+        if hasattr(target, "get_status"):
+            context["myself"] = target.get_status()
+        if toolchanger is not None and hasattr(toolchanger, "get_status"):
+            context["toolchanger"] = toolchanger.get_status()
+        if self._ktc is not None and hasattr(self._ktc, "get_status"):
+            context["ktc"] = self._ktc.get_status()
+        context["STATE_TYPE"] = self.StateType
+        if extra_context:
+            context.update(extra_context)
+        template.run_gcode_from_command(context)
+        return True
 
     @staticmethod
     def get_params_dict_from_config(config: 'configfile.ConfigWrapper'):

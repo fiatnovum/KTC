@@ -524,27 +524,21 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
         self._run_on_set_active_tool_gcode(tool)
 
     def _run_on_set_active_tool_gcode(self, tool: "ktc_tool.KtcTool"):
-        gcode_str = ""
-        if tool and tool not in self.INVALID_TOOLS:
-            gcode_str = getattr(tool, "_on_set_active_tool_gcode", "")
-        if not gcode_str:
-            gcode_str = getattr(self, "_on_set_active_tool_gcode", "")
-        if not gcode_str or not gcode_str.strip():
+        is_valid_tool = tool and tool not in self.INVALID_TOOLS
+        if is_valid_tool and getattr(tool, "_on_set_active_tool_gcode", ""):
+            target = tool
+        elif getattr(self, "_on_set_active_tool_gcode", ""):
+            target = self
+        else:
             return
+        myself = tool if is_valid_tool else self
+        toolchanger = getattr(tool, "toolchanger", None) if tool else None
         try:
-            gcode_macro = self.printer.lookup_object("gcode_macro")
-            config = getattr(tool, "config", self.config)
-            template = gcode_macro.load_template(config, "", gcode_str)
-            context = template.create_template_context()
-            if tool and tool not in self.INVALID_TOOLS:
-                context["myself"] = tool.get_status()
-            else:
-                context["myself"] = self.get_status()
-            if tool and getattr(tool, "toolchanger", None) is not None:
-                context["toolchanger"] = tool.toolchanger.get_status()
-            context["ktc"] = self.get_status()
-            context["STATE_TYPE"] = self.StateType
-            template.run_gcode_from_command(context)
+            target.run_gcode_template(
+                template_attr="_on_set_active_tool_gcode",
+                myself=myself,
+                toolchanger=toolchanger,
+            )
         except Exception as e:
             raise self.printer.command_error(
                 f"Failed to run on_set_active_tool_gcode: {e}"

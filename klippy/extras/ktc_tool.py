@@ -95,9 +95,6 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
 
         super().configure_inherited_params()
 
-        self.gcode_macro = typing.cast('klippy_gcode_macro.PrinterGCodeMacro', # type: ignore # pylint: disable=attribute-defined-outside-init
-                                  self.printer.lookup_object("gcode_macro"))    # type: ignore
-
         self.extruder.active_to_standby_delay = self._heater_active_to_standby_delay_in_config
         self.extruder.standby_to_powerdown_delay = self._heater_standby_to_powerdown_delay_in_config
         # Settings for any heaters.
@@ -210,13 +207,7 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
                 self.state = self.StateType.SELECTING
                 self.toolchanger.state = self.toolchanger.StateType.CHANGING
                 self._ktc.state = self.StateType.CHANGING
-                tool_select_gcode_template = self.gcode_macro.load_template(
-                    self.config, "", self._tool_select_gcode)
-                context = tool_select_gcode_template.create_template_context()
-                context['myself'] = self.get_status()
-                context['ktc'] = self._ktc.get_status()
-                context['STATE_TYPE'] = self.StateType
-                tool_select_gcode_template.run_gcode_from_command(context)
+                self.run_gcode_template("_tool_select_gcode")
                 # Check that the gcode has changed the state.
             except Exception as e:
                 raise self.printer.command_error("Failed to run tool_select_gcode: " + str(e)) from e
@@ -300,13 +291,7 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
                     t.select()
 
             try:
-                gcode_template = self.gcode_macro.load_template(
-                    self.config, "", self._tool_deselect_gcode)
-                context = gcode_template.create_template_context()
-                context['myself'] = self.get_status()
-                context['ktc'] = self._ktc.get_status()
-                context['STATE_TYPE'] = self.StateType
-                gcode_template.run_gcode_from_command(context)
+                self.run_gcode_template("_tool_deselect_gcode")
             except Exception as e:
                 raise self.printer.command_error("Failed to run tool_deselect_gcode: " + str(e)) from e
             # Check that the gcode has changed the state.

@@ -875,18 +875,13 @@ class KtcSafety:
         if not gcode_str or not gcode_str.strip():
             return
         try:
-            gcode_macro: "klippy_gcode_macro.PrinterGCodeMacro" = self.printer.lookup_object("gcode_macro")
-            template = gcode_macro.load_template(self.config, "", gcode_str)
-            context = template.create_template_context()
-            if tool is not None and tool not in self.toolchanger.INVALID_TOOLS:
-                context["myself"] = tool.get_status()
-            else:
-                context["myself"] = self.toolchanger.get_status()
-            context["toolchanger"] = self.toolchanger.get_status()
-            if self.toolchanger._ktc is not None:
-                context["ktc"] = self.toolchanger._ktc.get_status()
-            context["STATE_TYPE"] = self.toolchanger.StateType
-            template.run_gcode_from_command(context)
+            is_valid_tool = tool is not None and tool not in self.toolchanger.INVALID_TOOLS
+            myself = tool if is_valid_tool else self.toolchanger
+            self.toolchanger.run_gcode_template(
+                gcode_str=gcode_str,
+                myself=myself,
+                toolchanger=self.toolchanger,
+            )
         except Exception as e:
             msg = f"KTC SAFETY: Error running safety callback: {e}"
             if self.toolchanger.log:

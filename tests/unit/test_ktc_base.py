@@ -124,6 +124,54 @@ class TestKtcBase(KtcTestCase):
         obj.offset = [10.5, -20.25, 5.0]
         self.assertEqual(obj.offset, [10.5, -20.25, 5.0])
 
+    def test_gcode_template_cached_on_configure(self) -> None:
+        """Verify G-code templates are compiled and cached during configure_inherited_params."""
+        self.harness.file_config.sections["ktc_tool 0"] = {
+            "tool_number": "0",
+            "toolchanger": "toolchanger",
+            "tool_select_gcode": "M117 Selecting {myself.name}",
+        }
+        ktc = self.harness.load_ktc_stack(num_tools=1)
+        self.harness.connect_and_ready()
+        tool = ktc.all_tools["0"]
+        self.assertIn("_tool_select_gcode", tool._gcode_templates)
+        self.assertIsNotNone(tool.gcode_macro)
+
+    def test_run_gcode_template_executes_and_skips_empty(self) -> None:
+        """Verify run_gcode_template executes cached templates and ad-hoc strings."""
+        captured: list[str] = []
+        self.harness.printer.gcode.register_command(
+            "TEST_CAPTURE",
+            lambda gcmd: captured.append(gcmd.get("MSG", "")),
+        )
+        self.harness.file_config.sections["ktc_tool 0"] = {
+            "tool_number": "0",
+            "toolchanger": "toolchanger",
+            "tool_select_gcode": "TEST_CAPTURE MSG={myself.name}",
+        }
+        ktc = self.harness.load_ktc_stack(num_tools=1)
+        self.harness.connect_and_ready()
+        tool = ktc.all_tools["0"]
+
+        # Cached attribute template
+        self.assertTrue(tool.run_gcode_template("_tool_select_gcode"))
+        self.assertEqual(captured, ["0"])
+
+        # Empty attribute returns False without running script
+        tool._on_tool_mount_gcode = "   "
+        self.assertFalse(tool.run_gcode_template("_on_tool_mount_gcode"))
+        self.assertEqual(captured, ["0"])
+
+        # Ad-hoc string with custom context
+        self.assertTrue(
+            tool.run_gcode_template(
+                gcode_str="TEST_CAPTURE MSG={myself.name}:{toolchanger.name}",
+                myself=tool,
+                toolchanger=tool.toolchanger,
+            )
+        )
+        self.assertEqual(captured[-1], f"0:{tool.toolchanger.name}")
+
 
 if __name__ == "__main__":
     unittest.main()

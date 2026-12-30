@@ -72,8 +72,6 @@ class KtcToolchanger(KtcBaseChangerClass, KtcConstantsClass):
 
     def configure_inherited_params(self):
         super().configure_inherited_params()
-        self.gcode_macro = typing.cast('klippy_gcode_macro.PrinterGCodeMacro', # type: ignore # pylint: disable=attribute-defined-outside-init
-                                  self.printer.lookup_object("gcode_macro"))    # type: ignore
         self.safety.configure_inherited_params()
         self.state = self.StateType.CONFIGURED  # pylint: disable=attribute-defined-outside-init # pylint bug
 
@@ -135,13 +133,7 @@ class KtcToolchanger(KtcBaseChangerClass, KtcConstantsClass):
         # Run the init gcode template if it is defined.
         if self._init_gcode != "":
             self.log.trace(f"Initalizing ktc_toolchanger {self.name}.")
-            init_gcode_template = self.gcode_macro.load_template(   # type: ignore
-                self.config, "", self._init_gcode)
-            context = init_gcode_template.create_template_context()
-            context['myself'] = self.get_status()
-            context['ktc'] = self._ktc.get_status()
-            context['STATE_TYPE'] = self.StateType
-            init_gcode_template.run_gcode_from_command(context)
+            self.run_gcode_template("_init_gcode")
             # Check that the gcode has changed the state.
             if self.state == self.StateType.CONFIGURED:
                 raise self.config.error(
@@ -180,13 +172,7 @@ class KtcToolchanger(KtcBaseChangerClass, KtcConstantsClass):
             if self.state >= self.StateType.ENGAGING:
                 self.state = self.StateType.ENGAGING
 
-            engage_gcode_template = self.gcode_macro.load_template(
-                self.config, "", self._engage_gcode)
-            context = engage_gcode_template.create_template_context()
-            context['myself'] = self.get_status()
-            context['ktc'] = self._ktc.get_status()
-            context['STATE_TYPE'] = self.StateType
-            engage_gcode_template.run_gcode_from_command(context)
+            self.run_gcode_template("_engage_gcode")
 
             if (self.state == self.StateType.ENGAGING or
                 self.state == self.StateType.INITIALIZING):
@@ -232,13 +218,7 @@ class KtcToolchanger(KtcBaseChangerClass, KtcConstantsClass):
             if self.state >= self.StateType.DISENGAGING:
                 self.state = self.StateType.DISENGAGING
 
-            disengage_gcode_template = self.gcode_macro.load_template(
-                self.config, "", self._disengage_gcode)
-            context = disengage_gcode_template.create_template_context()
-            context['myself'] = self.get_status()
-            context['ktc'] = self._ktc.get_status()
-            context['STATE_TYPE'] = self.StateType
-            disengage_gcode_template.run_gcode_from_command(context)
+            self.run_gcode_template("_disengage_gcode")
 
             if (self.state == self.StateType.DISENGAGING or
                 self.state == self.StateType.INITIALIZING):
