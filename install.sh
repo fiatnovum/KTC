@@ -208,7 +208,7 @@ install_update_manager() {
             echo -e "[update_manager KTC]" >> "${dest}"    # Add the section header
             echo -e "type: git_repo" >> "${dest}"
             echo -e "path: ${REPO_DIR}" >> "${dest}"
-            echo -e "origin: https://github.com/TypQxQ/KTC.git" >> "${dest}"
+            echo -e "origin: https://github.com/fiatnovum/Kambium.git" >> "${dest}"
             echo -e "primary_branch: main" >> "${dest}"
             echo -e "install_script: install.sh" >> "${dest}"
             echo -e "managed_services: klipper" >> "${dest}"

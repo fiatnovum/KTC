@@ -8,20 +8,17 @@ Universal Toolchanger helper for Klipper
 </p>
 
 <p align="center">
-  <a aria-label="Downloads" href="https://github.com/TypQxQ/KTC/releases">
-    <img src="https://img.shields.io/github/release/TypQxQ/KTC?display_name=tag&style=flat-square"  alt="Downloads Badge">
+  <a aria-label="Downloads" href="https://github.com/fiatnovum/Kambium/releases">
+    <img src="https://img.shields.io/github/release/fiatnovum/Kambium?display_name=tag&style=flat-square"  alt="Downloads Badge">
   </a>
-  <a aria-label="Stars" href="https://github.com/TypQxQ/KTC/stargazers">
-    <img src="https://img.shields.io/github/stars/TypQxQ/KTC?style=flat-square"  alt="Stars Badge">
+  <a aria-label="Stars" href="https://github.com/fiatnovum/Kambium/stargazers">
+    <img src="https://img.shields.io/github/stars/fiatnovum/Kambium?style=flat-square"  alt="Stars Badge">
   </a>
-  <a aria-label="Forks" href="https://github.com/TypQxQ/KTC/network/members">
-    <img src="https://img.shields.io/github/forks/TypQxQ/KTC?style=flat-square" alt="Forks Badge">
+  <a aria-label="Forks" href="https://github.com/fiatnovum/Kambium/network/members">
+    <img src="https://img.shields.io/github/forks/fiatnovum/Kambium?style=flat-square" alt="Forks Badge">
   </a>
-  <a aria-label="License" href="https://github.com/TypQxQ/KTC/blob/master/LICENSE">
-    <img src="https://img.shields.io/github/license/TypQxQ/KTC?style=flat-square" alt="License Badge">
-  </a>
-  <a aria-label="Codacy Badge" href="https://app.codacy.com/gh/TypQxQ/KTC/dashboard?utm_source=gh&utm_medium=referral&utm_content=&utm_campaign=Badge_grade">
-    <img src="https://app.codacy.com/project/badge/Grade/2ba035ce6a444b889d3e9afcd5e9ec87" alt="Codacy Badge">
+  <a aria-label="License" href="https://github.com/fiatnovum/Kambium/blob/main/LICENSE">
+    <img src="https://img.shields.io/github/license/fiatnovum/Kambium?style=flat-square" alt="License Badge">
   </a>
 </p>
 
@@ -70,7 +67,7 @@ The code requires Klipper to run on Python v.3 and is not compatible with Python
 ### 1\. Automatic install with Moonraker autoupdate support
 Connect to your klipper machine using SSH and run this one line command:
 ```
-cd ~/ && git clone https://github.com/TypQxQ/KTC.git && bash ~/KTC/install.sh
+cd ~/ && git clone https://github.com/fiatnovum/Kambium.git && bash ~/Kambium/install.sh
 ```
 
 Configure away inside printer.cfg or a file referenced by it.
@@ -86,7 +83,7 @@ Copy the macros inside the macros folder and reference them in printer.cfg.
  `[ktc_tool 0]`
 
 ## ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) Help and community:
-[The discution forums here on Github](https://github.com/TypQxQ/KTC/discussions)
+[The discution forums here on Github](https://github.com/fiatnovum/Kambium/discussions)
 
 ## ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) Configuration Examples:
 Configuration example can be found here:
