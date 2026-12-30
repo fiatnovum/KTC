@@ -16,7 +16,7 @@
 # This module will also only save the variables when needed and no more.
 # This is to avoid excessive writes to the SD card and overhaed on the system.
 
-import os.path, ast, configparser, typing
+import os, os.path, ast, configparser, tempfile, typing
 
 # Only import these modules in Dev environment. Consult Dev_doc.md for more info.
 if typing.TYPE_CHECKING:
@@ -81,13 +81,8 @@ class KtcPersisting:
             raise Exception(msg) from e
         self.content = sections
 
-    def save_variable(self, varname: str, value: str, section: str = "Variables",
-                      force_save: bool = False):
-        try:
-            value = ast.literal_eval(value)
-        except ValueError as e:
-            raise Exception("Unable to parse '%s' as a literal: %s" % (value, e)) from e
-
+    def save_value(self, varname: str, value: typing.Any, section: str = "Variables",
+                   force_save: bool = False):
         if section not in self.content:
             self.content[section] = {}
 
@@ -96,6 +91,15 @@ class KtcPersisting:
 
         if force_save:
             self.force_save()
+
+    def save_variable(self, varname: str, value: str, section: str = "Variables",
+                      force_save: bool = False):
+        try:
+            parsed_value = ast.literal_eval(value)
+        except ValueError as e:
+            raise Exception("Unable to parse '%s' as a literal: %s" % (value, e)) from e
+
+        self.save_value(varname, parsed_value, section, force_save)
 
     def force_save(self):
         self.ready_to_save = True
@@ -106,16 +110,25 @@ class KtcPersisting:
             if self.ready_to_save:
                 self.ready_to_save = False
 
-                # Write file
+                # Write file atomically via temp file + os.replace()
                 varfile = configparser.ConfigParser()
                 for section, variables in sorted(self.content.items()):
                     varfile.add_section(section)
                     for name, val in sorted(variables.items()):
                         varfile.set(section, name, repr(val))
 
-                f = open(self.filename, "w", encoding="utf-8")
-                varfile.write(f)
-                f.close()
+                target_dir = os.path.dirname(os.path.abspath(self.filename))
+                fd, tmp_path = tempfile.mkstemp(prefix=".ktc_vars_", dir=target_dir)
+                try:
+                    with os.fdopen(fd, "w", encoding="utf-8") as f:
+                        varfile.write(f)
+                        f.flush()
+                        os.fsync(f.fileno())
+                    os.replace(tmp_path, self.filename)
+                except Exception:
+                    if os.path.exists(tmp_path):
+                        os.unlink(tmp_path)
+                    raise
         except Exception as e:
             self.log.debug("_save_changes_timer_event:Exception: %s" % (str(e)))
             raise e.with_traceback(e.__traceback__)

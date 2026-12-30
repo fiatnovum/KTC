@@ -482,7 +482,7 @@ class KtcBaseClass:
         state: dict = self._ktc_persistent.content.get("State", {}).get(c, {})
         state[key] = value
 
-        self._ktc_persistent.save_variable(c, str(state), "State", True)
+        self._ktc_persistent.save_value(c, state, "State", True)
 
     def _get_type_for_persistent_state(self) -> str:
         if self._ktc_persistent is None:

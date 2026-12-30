@@ -78,6 +78,33 @@ class TestKtcPersisting(KtcTestCase):
             "flushed_value",
         )
 
+    def test_save_value_native_objects(self) -> None:
+        """Verify save_value stores native Python objects without literal parsing."""
+        state = {"offset": [1.0, -0.5, 0.25], "enabled": True, "name": "T0"}
+        self.persisting.save_value("ktc_tool_t0", state, section="State", force_save=True)
+
+        self.assertEqual(self.persisting.content["State"]["ktc_tool_t0"], state)
+        self.assertFalse(self.persisting.ready_to_save)
+
+        reloaded = KtcPersisting(self.cfg)
+        self.assertEqual(reloaded.content.get("State", {}).get("ktc_tool_t0"), state)
+
+    def test_atomic_write_replaces_via_temp_file(self) -> None:
+        """Verify saves write via a temp file and os.replace without leaving temp files."""
+        from unittest import mock
+
+        self.persisting.save_value("atomic_key", {"count": 1})
+        with mock.patch("klippy.extras.ktc_persisting.os.replace", wraps=os.replace) as mock_replace:
+            self.persisting.force_save()
+
+        self.assertEqual(mock_replace.call_count, 1)
+        src_path, dst_path = mock_replace.call_args.args
+        self.assertNotEqual(src_path, dst_path)
+        self.assertEqual(dst_path, self.var_path)
+        self.assertFalse(os.path.exists(src_path))
+        leftover_tmp = [f for f in os.listdir(self.harness.temp_dir) if f.startswith(".ktc_vars_")]
+        self.assertEqual(leftover_tmp, [])
+
 
 if __name__ == "__main__":
     unittest.main()
