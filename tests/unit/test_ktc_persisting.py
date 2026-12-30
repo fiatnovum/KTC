@@ -62,10 +62,21 @@ class TestKtcPersisting(KtcTestCase):
         self.assertEqual(vars_sec.get("deferred_key"), "deferred_value")
 
     def test_disconnect(self) -> None:
-        """Verify timer is stopped upon disconnect."""
-        self.persisting.disconnect()
+        """Verify timer is stopped and pending writes are flushed on disconnect."""
+        self.persisting.save_variable("disconnect_key", "'flushed_value'")
+        self.assertTrue(self.persisting.ready_to_save)
+
+        self.harness.printer.send_event("klippy:disconnect")
+
         timer_handle = self.persisting.timer_save
         self.assertEqual(timer_handle.waketime, self.harness.printer.reactor.NEVER)
+        self.assertFalse(self.persisting.ready_to_save)
+
+        reloaded = KtcPersisting(self.cfg)
+        self.assertEqual(
+            reloaded.content.get("Variables", {}).get("disconnect_key"),
+            "flushed_value",
+        )
 
 
 if __name__ == "__main__":

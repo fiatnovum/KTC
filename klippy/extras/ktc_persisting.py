@@ -51,6 +51,7 @@ class KtcPersisting:
             self._save_changes_timer_event,
             self.reactor.monotonic() + (KTC_SAVE_VARIABLES_DELAY),
         )
+        self.printer.register_event_handler("klippy:disconnect", self.disconnect)
 
         try:
             if not os.path.exists(self.filename):
@@ -59,9 +60,11 @@ class KtcPersisting:
         except Exception as e:
             raise e.with_traceback(e.__traceback__)
 
-    # Remove the timer when Klipper shuts down
+    # Cancel the timer and flush any pending writes when Klipper shuts down
     def disconnect(self):
         self.reactor.update_timer(self.timer_save, self.reactor.NEVER)
+        if self.ready_to_save:
+            self.force_save()
 
     def load_content(self):
         sections = {}

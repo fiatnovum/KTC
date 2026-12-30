@@ -136,8 +136,6 @@ class KtcLog:
         self.always("Klipper disconnected! Closing KTC log.")
         if self.queue_listener:
             self.queue_listener.stop()
-        if self._ktc_persistent is not None:
-            self._ktc_persistent.disconnect()  # Close the persistent variables file
 
     ####################################
     # LOGGING METHODS                  #
