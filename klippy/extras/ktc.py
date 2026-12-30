@@ -8,7 +8,6 @@
 #
 from __future__ import annotations
 import typing
-# import cProfile, pstats, io
 
 # from .ktc_base import * # pylint: disable=relative-beyond-top-level, wildcard-import
 from .ktc_base import (
@@ -1431,24 +1430,4 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
             ) from e
 
 def load_config(config):
-    # prof = cProfile.Profile()
-
-    # retval = prof.runcall(Ktc, config)
-
-    # output = io.StringIO()
-    # stats = pstats.Stats(prof, stream=output).sort_stats('cumtime')
-    # stats.print_stats()
-    # stats_string = output.getvalue()
-    # output.close()
-    # carriage_return_count = stats_string.count('\n')
-    # if carriage_return_count >= 20:
-    #     index = -1
-    #     for _ in range(20):
-    #         index = stats_string.find('\n', index + 1)
-    #     # index now contains the index of the 10th carriage return
-    # else:
-    #     index = len(stats_string) - 1
-    # retval.debug_init_profile = stats_string[:index]
-
-    # return retval
     return Ktc(config)
