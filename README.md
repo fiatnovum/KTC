@@ -44,14 +44,24 @@ This is a fork of [KTC V2](https://github.com/TypQxQ/KTC/) to fix general usabil
 
 ## Fork Bug Fixes & Features:
 
-- Added optional tool presence and dock sensors
-- Added optional probe axis's
-- Added probe stats to tools calibrate
-- (Bug) Fixed Init check for toolchanger
-- Integrated `ktc_tools_calibrate` for automated multi-tool X/Y/Z offset calibration (based on viesturz tools_calibrate)
-- (Bug) Installation script not executable by default causing moonraker to tweak out
-- (Bug) Race condition on restart from a GUI causing KTC to halt the startup process. Caused by not have proper init values
-- (cleanup) Moved /extensions to /klippy/extras like most other extra's repositories
+- Added optional tool presence and dock sensors with configurable button debounce and safety callbacks (`on_tool_drop_gcode`, `on_tool_mount_gcode`, `on_tool_dismount_gcode`, `on_reboot_tool_attached_gcode`, `on_tool_change_error_gcode`, `on_set_active_tool_gcode`)
+- Added safety management commands (`KTC_SAFETY_UNLOCK`, `KTC_SAFETY_ENABLE`, `KTC_SAFETY_DISABLE`, `KTC_SAFETY_QUERY`) and toolchanger status fields (`safety_enabled`, `tool_present`)
+- Integrated `ktc_tools_calibrate` for automated multi-tool X/Y/Z offset calibration (based on viesturz tools_calibrate) with optional single-axis probing, repeatability stats, and direct persistence to KTC storage
+- Added Kalico `klippy/plugins/` install support, stale symlink cleanup, and non-interactive (`-y`) Moonraker update support without overwriting external config files
+- Added configurable save variables filename in `ktc_persisting.py`
+- Added float temperature value support
+- Added unit and integration test suite, GitHub Actions CI workflow, and PEP 484 type stubs
+- (Bug) Fixed tool drops not triggering until after temperature waits
+- (Bug) Fixed `KTC_T` command callback handling
+- (Bug) Fixed default toolchanger failsafe and initialization check for toolchangers
+- (Bug) Fixed toolchanger prefix collision during tool configuration
+- (Bug) Fixed fan speed comparison, `init_offset` validation, `params_` inheritance, and `run_with_profile` recursion in `ktc_base.py`
+- (Bug) Fixed `KtcBaseToolClass` state check and `super()` call in `ktc_tool.py`
+- (Bug) Fixed heater time stats not being written back, stats typos, missing internal function name, zero-division errors, and log handler closing in `ktc_log.py`
+- (Bug) Fixed race condition on restart from a GUI causing KTC to halt the startup process due to missing init values
+- (Bug) Fixed installation script not being executable by default for Moonraker
+- (cleanup) Moved `/extensions` to `/klippy/extras` to match standard Klipper extras repositories
+- (cleanup) Removed deprecated tool offset/nudge/safety aliases and legacy config files
 
 ## ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) Installation
 
