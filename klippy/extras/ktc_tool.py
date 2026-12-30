@@ -2,6 +2,7 @@
 # Tool module, for each tool.
 #
 # Copyright (C) 2024 Andrei Ignat <andrei@ignat.se>
+# Copyright (C) 2026 Asher Edwards <asher@fiatnovum.com>
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 
@@ -13,11 +14,16 @@ from .ktc_base import (     # pylint: disable=relative-beyond-top-level
     KtcBaseChangerClass,
 )
 from .ktc_heater import HeaterStateType, KtcHeaterSettings   # pylint: disable=relative-beyond-top-level
+from .ktc_safety import KtcSwitchSensor   # pylint: disable=relative-beyond-top-level
 
 # Only import these modules in Dev environment. Consult Dev_doc.md for more info.
 if typing.TYPE_CHECKING:
-    from ...klipper.klippy import configfile
-    from ...klipper.klippy.extras import gcode_macro as klippy_gcode_macro
+    try:
+        from klippy import configfile
+        from klippy.extras import gcode_macro as klippy_gcode_macro
+    except (ImportError, ValueError):
+        from ...klipper.klippy import configfile
+        from ...klipper.klippy.extras import gcode_macro as klippy_gcode_macro
     from . import ktc_toolchanger
 
 class KtcTool(KtcBaseToolClass, KtcConstantsClass):
@@ -46,6 +52,28 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
                 self.printer.load_object(config, "ktc_toolchanger " + toolchanger_name),
             )
 
+        # Extended tool safety sensors (per-toolhead)
+        # Must register with buttons during __init__ before MCU connects and builds config
+        if self.tool_present_pin:
+            self.tool_present_sensor = KtcSwitchSensor(
+                self.printer,
+                config,
+                self.tool_present_pin,
+                callback=self._handle_tool_present_change,
+            )
+        if self.dock_pin:
+            self.dock_sensor = KtcSwitchSensor(
+                self.printer,
+                config,
+                self.dock_pin,
+            )
+
+    def _handle_tool_present_change(self, eventtime, state):
+        tc = getattr(self, "toolchanger", None)
+        tc_safety = getattr(tc, "safety", None) if tc else None
+        if tc_safety:
+            tc_safety._handle_sensor_change(eventtime, state, tool=self)
+
     @property
     def toolchanger(self) -> "ktc_toolchanger.KtcToolchanger":
         return self._toolchanger
@@ -58,7 +86,7 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
 
     @KtcBaseToolClass.state.setter
     def state(self, value):
-        super(KtcBaseToolClass, type(self)).state.fset(self, value) # type: ignore
+        super(KtcTool, type(self)).state.fset(self, value) # type: ignore
 
     def configure_inherited_params(self):
         # If this is TOOL_NONE or TOOL_UNKNOWN.
@@ -86,6 +114,21 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
                         self.printer.load_object(
                         self.config, "ktc_heater " + heater_settings.name)
                     )
+
+        # Extended tool safety sensors fallback
+        if self.tool_present_pin and self.tool_present_sensor is None:
+            self.tool_present_sensor = KtcSwitchSensor(
+                self.printer,
+                self.config,
+                self.tool_present_pin,
+                callback=self._handle_tool_present_change,
+            )
+        if self.dock_pin and self.dock_sensor is None:
+            self.dock_sensor = KtcSwitchSensor(
+                self.printer,
+                self.config,
+                self.dock_pin,
+            )
 
         self.state = self.StateType.CONFIGURED
 
@@ -161,6 +204,8 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
             self.log.track_tool_selecting_start(self)
 
             # Run the gcode for pickup.
+            if self.toolchanger and getattr(self.toolchanger, "safety", None):
+                self.toolchanger.safety.begin_toolchange()
             try:
                 self.state = self.StateType.SELECTING
                 self.toolchanger.state = self.toolchanger.StateType.CHANGING
@@ -174,7 +219,7 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
                 tool_select_gcode_template.run_gcode_from_command(context)
                 # Check that the gcode has changed the state.
             except Exception as e:
-                raise Exception("Failed to run tool_select_gcode: " + str(e)) from e
+                raise self.printer.command_error("Failed to run tool_select_gcode: " + str(e)) from e
             if self.state == self.StateType.SELECTING:
                 raise self.config.error(
                     ("tool_select_gcode has not changed the state while running "
@@ -186,6 +231,11 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
                 raise self.config.error(
                     ("tool_select_gcode changed the state to ERROR while running.")
                 )
+
+            # Extended Tool Safety: Verify tool pickup
+            if self.toolchanger and getattr(self.toolchanger, "safety", None):
+                self.toolchanger.safety.verify_tool_pickup(self)
+                self.toolchanger.safety.set_mounted_by_machine(True)
 
             if final_selected and self.state == self.StateType.SELECTED:
                 # Restore fan if has a fan.
@@ -200,6 +250,8 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
                 self._ktc.active_tool = self
                 self.log.track_tool_selected_start(self)
                 self.state = self.StateType.ACTIVE
+                if self.toolchanger:
+                    self.toolchanger.state = self.toolchanger.StateType.ENGAGED
 
             self.log.tool_stats[self.name].selects_completed += 1
 
@@ -210,9 +262,17 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
             raise e from e
         finally:
             self.log.track_tool_selecting_end(self)
+            if self.toolchanger and getattr(self.toolchanger, "safety", None):
+                self.toolchanger.safety.end_toolchange()
 
     def deselect(self):    # pylint: disable=arguments-differ
         self.state = self.StateType.DESELECTING
+        if self.toolchanger:
+            self.toolchanger.state = self.toolchanger.StateType.CHANGING
+        self._ktc.state = self.StateType.CHANGING
+        if self.toolchanger and getattr(self.toolchanger, "safety", None):
+            self.toolchanger.safety.begin_toolchange()
+            self.toolchanger.safety.set_mounted_by_machine(False)
         try:
             # Check if homed
             self._ktc.confirm_ready_for_toolchange(self)
@@ -248,7 +308,7 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
                 context['STATE_TYPE'] = self.StateType
                 gcode_template.run_gcode_from_command(context)
             except Exception as e:
-                raise Exception("Failed to run tool_deselect_gcode: " + str(e)) from e
+                raise self.printer.command_error("Failed to run tool_deselect_gcode: " + str(e)) from e
             # Check that the gcode has changed the state.
             if self.state == self.StateType.DESELECTING:
                 raise self.config.error(
@@ -263,14 +323,29 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
                 )
 
             self._ktc.active_tool = self.TOOL_NONE  # Dropoff successfull
+            if self.toolchanger:
+                self.toolchanger.selected_tool = self.toolchanger.TOOL_NONE
             self.log.track_tool_deselecting_end(
                 self
             )  # Log the time it takes for tool change.
+
+            # Extended Tool Safety: Verify tool dropoff
+            if self.toolchanger and getattr(self.toolchanger, "safety", None):
+                self.toolchanger.safety.verify_tool_dropoff(self)
+
+            if self.toolchanger:
+                self.toolchanger.state = self.toolchanger.StateType.READY
+            self._ktc.state = self.StateType.READY
         except Exception as e:
             self.log.always("KTC Tool %s failed to deselect: %s" % (self.name, str(e)))
             self.state = self.StateType.ERROR
             self._ktc.state = self.StateType.ERROR
+            if self.toolchanger:
+                self.toolchanger.state = self.toolchanger.StateType.ERROR
             raise e from e
+        finally:
+            if self.toolchanger and getattr(self.toolchanger, "safety", None):
+                self.toolchanger.safety.end_toolchange()
 
     def _get_list_from_tool_traversal_conditional(
         self, start_tool: KtcBaseToolClass, param: str,
@@ -364,6 +439,8 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
             "heater_standby_temp": self.extruder.standby_temp,
             "heater_active_to_standby_delay": self.extruder.active_to_standby_delay,
             "standby_to_powerdown_delay": self.extruder.standby_to_powerdown_delay,
+            "tool_present": self.tool_present_sensor.is_triggered() if self.tool_present_sensor is not None else None,
+            "docked": self.dock_sensor.is_triggered() if self.dock_sensor is not None else None,
             "params_available": str(self.params.keys()),
             **self.params,
         }

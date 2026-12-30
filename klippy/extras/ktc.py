@@ -2,6 +2,7 @@
 # Toollock and general Tool support
 #
 # Copyright (C) 2024 Andrei Ignat <andrei@ignat.se>
+# Copyright (C) 2026 Asher Edwards <asher@fiatnovum.com>
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 #
@@ -19,12 +20,18 @@ from .ktc_heater import HeaterStateType
 
 # Only import these modules in Dev environment. Consult Dev_doc.md for more info.
 if typing.TYPE_CHECKING:
-    from ...klipper.klippy import configfile, gcode
-    from ...klipper.klippy.extras import (
-        heaters as klippy_heaters,
-        # gcode_move as klippy_gcode_move,
-        fan_generic as klippy_fan_generic,
-    )
+    try:
+        from klippy import configfile, gcode
+        from klippy.extras import (
+            heaters as klippy_heaters,
+            fan_generic as klippy_fan_generic,
+        )
+    except (ImportError, ValueError):
+        from ...klipper.klippy import configfile, gcode
+        from ...klipper.klippy.extras import (
+            heaters as klippy_heaters,
+            fan_generic as klippy_fan_generic,
+        )
     from . import ktc_log, ktc_persisting, ktc_toolchanger, ktc_tool, ktc_heater, ktc_tools_calibrate
 
 # Constants for the restore_axis_on_toolchange variable.
@@ -149,6 +156,10 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
             "KTC_TOOL_MAP_NR",
             "KTC_DEBUG_HEATERS",
             "KTC_DEBUG_TOOLS",
+            "KTC_SAFETY_UNLOCK",
+            "KTC_SAFETY_ENABLE",
+            "KTC_SAFETY_DISABLE",
+            "KTC_SAFETY_QUERY",
         ]
         for cmd in handlers:
             func = getattr(self, "cmd_" + cmd)
@@ -163,6 +174,11 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
             self.default_toolchanger.__class__.InitModeType.ON_START,
         )
         self._register_tool_gcode_commands()
+
+        # Check extended tool safety on reboot across all toolchangers
+        for tc in self.all_toolchangers.values():
+            if getattr(tc, "safety", None):
+                tc.safety.check_reboot_state()
 
     def _config_default_toolchanger(self):
         """Set the default toolchanger and validate it."""
@@ -252,7 +268,9 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
         """
         tool: "ktc_tool.KtcTool"
         # For each tool that is defined in the config file:
-        for tool in dict(self.printer.lookup_objects("ktc_tool")).values():
+        for name, tool in self.printer.lookup_objects("ktc_tool"):
+            if name.startswith("ktc_toolchanger"):
+                continue
             if tool.toolchanger is None:
                 tool.toolchanger = self.default_toolchanger
             tool.toolchanger.tools[tool.name] = tool
@@ -285,7 +303,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
                     self._registered_toolnumbers.append(tool.number)
                     self.gcode.register_command(
                         "KTC_T" + str(tool.number),
-                        tool.select,
+                        tool.cmd_SelectTool,
                         False,
                         "Select tool " + tool.name + " with number " + str(tool.number),
                     )
@@ -378,14 +396,8 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
     @KtcBaseClass.state.setter
     def state(self, value):
         self._state = value
-
-        # if value == self.StateType.ENGAGING or value == self.StateType.DISENGAGING:
-        #     self.selected_tool = self.TOOL_UNKNOWN
-        # elif value == self.StateType.READY:
-        #     self.selected_tool = self.TOOL_NONE
         if value == self.StateType.ERROR:
-            self.log.always(f"KTC Toolchanger {self.name} is in ERROR state.")
-            self.selected_tool = self.TOOL_UNKNOWN
+            self.log.always(f"KTC {self.name} is in ERROR state.")
 
     cmd_KTC_TOOLCHANGER_SET_SELECTED_TOOL_help = (
         "TOOL=<name> | T=<index> [TOOLCHANGER=<value>]\n"
@@ -507,7 +519,36 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
     def cmd_KTC_SET_ACTIVE_TOOL(
         self, gcmd: "gcode.GCodeCommand"
     ):  # pylint: disable=invalid-name
-        self.active_tool = self.get_tool_from_gcmd(gcmd)
+        tool = self.get_tool_from_gcmd(gcmd)
+        self.active_tool = tool
+        self._run_on_set_active_tool_gcode(tool)
+
+    def _run_on_set_active_tool_gcode(self, tool: "ktc_tool.KtcTool"):
+        gcode_str = ""
+        if tool and tool not in self.INVALID_TOOLS:
+            gcode_str = getattr(tool, "_on_set_active_tool_gcode", "")
+        if not gcode_str:
+            gcode_str = getattr(self, "_on_set_active_tool_gcode", "")
+        if not gcode_str or not gcode_str.strip():
+            return
+        try:
+            gcode_macro = self.printer.lookup_object("gcode_macro")
+            config = getattr(tool, "config", self.config)
+            template = gcode_macro.load_template(config, "", gcode_str)
+            context = template.create_template_context()
+            if tool and tool not in self.INVALID_TOOLS:
+                context["myself"] = tool.get_status()
+            else:
+                context["myself"] = self.get_status()
+            if tool and getattr(tool, "toolchanger", None) is not None:
+                context["toolchanger"] = tool.toolchanger.get_status()
+            context["ktc"] = self.get_status()
+            context["STATE_TYPE"] = self.StateType
+            template.run_gcode_from_command(context)
+        except Exception as e:
+            raise self.printer.command_error(
+                f"Failed to run on_set_active_tool_gcode: {e}"
+            ) from e
 
     cmd_KTC_DESELECT_ALL_help = "Deselect all tools"
 
@@ -597,8 +638,8 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
         TOLERANCE=nnn Tolerance in degC. Defaults to 1*C.
         Wait will wait until heater is between set temperature +/- tolerance."""
         heater_names = []
-        tolerance = gcmd.get_int(
-            "TOLERANCE", DEFAULT_WAIT_FOR_TEMPERATURE_TOLERANCE, minval=0, maxval=9
+        tolerance = gcmd.get_float(
+            "TOLERANCE", DEFAULT_WAIT_FOR_TEMPERATURE_TOLERANCE, minval=0.0, maxval=9.0
         )
         var_heater = typing.cast(str, gcmd.get("HEATER", None))
         tool = self.get_tool_from_gcmd(gcmd, explicit=True)
@@ -641,30 +682,122 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
         )
 
         for name in heater_names:
-            self._temperature_wait_with_tolerance(name, tolerance)
+            self._temperature_wait_with_tolerance(name, tolerance, tool=tool)
+
+    def _is_safety_error_active(
+        self, tool: typing.Optional["ktc_tool.KtcTool"] = None
+    ) -> bool:
+        """Returns True if KTC, the given tool, or its toolchanger is in ERROR state."""
+        if self.state == self.StateType.ERROR:
+            return True
+        if tool is not None and tool not in self.INVALID_TOOLS:
+            if tool.state == self.StateType.ERROR:
+                return True
+            tc = getattr(tool, "toolchanger", None)
+            if tc is not None and tc.state == tc.StateType.ERROR:
+                return True
+        else:
+            for tc in self.all_toolchangers.values():
+                if tc.state == tc.StateType.ERROR:
+                    return True
+        return False
 
     def _temperature_wait_with_tolerance(
-        self, heater_name, tolerance
+        self,
+        heater_name,
+        tolerance,
+        tool: typing.Optional["ktc_tool.KtcTool"] = None,
     ):  # pylint: disable=invalid-name
-        curtime = self.printer.get_reactor().monotonic()
-        target_temp = int(
-            self.printer.lookup_object(heater_name).get_status(curtime)["target"]
+        reactor = self.printer.get_reactor()
+        heater_obj = self.printer.lookup_object(heater_name)
+        curtime = reactor.monotonic()
+        target_temp = float(heater_obj.get_status(curtime)["target"])
+
+        if target_temp <= LOWEST_ALLOWED_TEMPERATURE_TO_WAIT_FOR:
+            return
+
+        if self._is_safety_error_active(tool):
+            raise self.printer.command_error(
+                f"KTC SAFETY: Aborting temperature wait for heater {heater_name} "
+                "because toolchanger is in ERROR state."
+            )
+
+        tc = getattr(tool, "toolchanger", None) if (tool is not None and tool not in self.INVALID_TOOLS) else None
+        safety = getattr(tc, "safety", None) if tc is not None else None
+        watch_drop_during_wait = (
+            safety is not None
+            and safety.enabled
+            and safety._in_toolchange
+            and safety.query_tool_present(tool) is True
+        )
+        drop_delay = safety._resolve_event_delay(tool=tool) if watch_drop_during_wait else 0.0
+        drop_detected_at: typing.Optional[float] = None
+
+        self.log.always(
+            f"Waiting for heater {heater_name} to reach {target_temp}"
+            + f" with a tolerance of {tolerance}."
         )
 
-        if target_temp > LOWEST_ALLOWED_TEMPERATURE_TO_WAIT_FOR:
-            self.log.always(
-                f"Waiting for heater {heater_name} to reach {target_temp}"
-                + f" with a tolerance of {tolerance}."
-            )
-            self.gcode.run_script_from_command(
-                "TEMPERATURE_WAIT SENSOR="
-                + heater_name
-                + " MINIMUM="
-                + str(target_temp - tolerance)
-                + " MAXIMUM="
-                + str(target_temp + tolerance)
-            )
-            self.log.always("Wait for heater " + heater_name + " complete.")
+        while True:
+            curtime = reactor.monotonic()
+
+            # Check if a safety error occurred (e.g. from KtcSafety callback/timer)
+            if self._is_safety_error_active(tool):
+                raise self.printer.command_error(
+                    f"KTC SAFETY: Aborting temperature wait for heater {heater_name} "
+                    "due to safety ERROR state."
+                )
+
+            # Check if Klipper shut down
+            is_shutdown = getattr(self.printer, "is_shutdown", None)
+            if callable(is_shutdown) and is_shutdown():
+                raise self.printer.command_error(
+                    f"Aborting temperature wait for heater {heater_name} due to printer shutdown."
+                )
+
+            # If waiting inside a toolchange after the tool was already physically attached,
+            # monitor for unexpected tool drop instead of waiting until heating completes.
+            if watch_drop_during_wait and safety is not None and safety.enabled:
+                is_present = safety.query_tool_present(tool)
+                if is_present is False:
+                    if drop_detected_at is None:
+                        drop_detected_at = curtime
+                    if curtime - drop_detected_at >= drop_delay:
+                        safety._execute_tool_drop(
+                            curtime, tool, "while waiting for heater"
+                        )
+                        raise self.printer.command_error(
+                            f"KTC SAFETY: Aborting temperature wait for heater {heater_name} "
+                            f"due to tool drop on '{tool.name}'."
+                        )
+                elif is_present is True:
+                    drop_detected_at = None
+
+            status = heater_obj.get_status(curtime)
+            target_temp = float(status["target"])
+            if target_temp <= LOWEST_ALLOWED_TEMPERATURE_TO_WAIT_FOR:
+                self.log.always(
+                    f"Wait for heater {heater_name} ended because target temperature was lowered to {target_temp}."
+                )
+                return
+
+            if hasattr(heater_obj, "get_temp"):
+                current_temp, _ = heater_obj.get_temp(curtime)
+            else:
+                current_temp = float(status["temperature"])
+
+            min_temp = target_temp - tolerance
+            max_temp = target_temp + tolerance
+            if min_temp <= current_temp <= max_temp:
+                break
+
+            pause_duration = 0.25
+            if drop_detected_at is not None and drop_delay > 0.0:
+                remaining = drop_delay - (curtime - drop_detected_at)
+                pause_duration = max(0.05, min(0.1, remaining))
+            reactor.pause(curtime + pause_duration)
+
+        self.log.always("Wait for heater " + heater_name + " complete.")
 
     cmd_KTC_TOOL_SET_TEMPERATURE_help = (
         "[TOOL=<name> | T=<index>] [ACTV_TMP=<temperature>] [STDB_TMP=<temperature>]"
@@ -700,8 +833,8 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
         try:
             tool = self.get_tool_from_gcmd(gcmd)
 
-            stdb_tmp = gcmd.get_int("STDB_TMP", None, minval=0)
-            actv_tmp = gcmd.get_int("ACTV_TMP", None, minval=0)
+            stdb_tmp = gcmd.get_float("STDB_TMP", None, minval=0.0)
+            actv_tmp = gcmd.get_float("ACTV_TMP", None, minval=0.0)
             chng_state = typing.cast(str, gcmd.get("CHNG_STATE", None))
             stdb_timeout = gcmd.get_float("STDB_TIMEOUT", None, minval=0)
             shtdwn_timeout = gcmd.get_float("SHTDWN_TIMEOUT", None, minval=0)
@@ -719,9 +852,9 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
             set_heater_cmd = {}
 
             if stdb_tmp is not None:
-                set_heater_cmd["heater_standby_temp"] = int(stdb_tmp)
+                set_heater_cmd["heater_standby_temp"] = float(stdb_tmp)
             if actv_tmp is not None:
-                set_heater_cmd["heater_active_temp"] = int(actv_tmp)
+                set_heater_cmd["heater_active_temp"] = float(actv_tmp)
             if stdb_timeout is not None:
                 set_heater_cmd["heater_active_to_standby_delay"] = max(stdb_timeout, 0.1)
             if shtdwn_timeout is not None:
@@ -894,8 +1027,8 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
             if set_tool in self.all_tools_by_number:
                 if not overwite:
                     raise gcmd.error(
-                        f"Tool number {set_tool} is already used"
-                        + "by tool {self.all_tools_by_number[set_tool].name}."
+                        f"Tool number {set_tool} is already used by tool"
+                        + f" {self.all_tools_by_number[set_tool].name}."
                         + " Use OVERWRITE=1 to overwrite."
                     )
                 else:
@@ -931,7 +1064,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
         return status
 
     def confirm_ready_for_toolchange(self, tool: KtcBaseToolClass):
-        def _printer_is_homed_for_toolchange(self, required_axes: str = ""):
+        def _printer_is_homed_for_toolchange(required_axes: str = ""):
             # If no axes are required, then return True.
             if required_axes == "":
                 return True
@@ -946,17 +1079,53 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
             return False
 
         if tool in self.INVALID_TOOLS:
-            raise ValueError("Tool is TOOL_NONE or TOOL_UNKNOWN")
-        if self.state == self.StateType.ERROR:
-            raise ValueError("KTC is in error state")
-        if tool.state == tool.StateType.ERROR:
-            raise ValueError("Tool is in error state")
-        if not _printer_is_homed_for_toolchange(tool.requires_axis_homed):
-            raise ValueError(
-                "Printer is not homed for toolchange"
-                + "Required axis %s not homed for ktc_tool %s."
-                % (tool.requires_axis_homed, tool.name)
+            raise self.printer.command_error("Tool is TOOL_NONE or TOOL_UNKNOWN")
+        if tool.toolchanger.state == tool.toolchanger.StateType.ERROR:
+            raise self.printer.command_error(
+                f"Toolchanger '{tool.toolchanger.name}' is in ERROR state. "
+                "Run KTC_SAFETY_UNLOCK or inspect hardware before toolchanging."
             )
+        if self.state == self.StateType.ERROR:
+            raise self.printer.command_error(
+                "KTC is in ERROR state. "
+                "Run KTC_SAFETY_UNLOCK or inspect hardware before toolchanging."
+            )
+        if tool.state == tool.StateType.ERROR:
+            raise self.printer.command_error(
+                f"Tool '{tool.name}' is in ERROR state. "
+                "Run KTC_SAFETY_UNLOCK or inspect hardware before toolchanging."
+            )
+        if not _printer_is_homed_for_toolchange(tool.requires_axis_homed):
+            raise self.printer.command_error(
+                f"Printer is not homed for toolchange: "
+                f"Required axis '{tool.requires_axis_homed}' not homed for ktc_tool '{tool.name}'."
+            )
+
+    def get_tool_by_name(self, tool_name: str) -> typing.Optional["ktc_tool.KtcTool"]:
+        """Looks up a tool by name case-insensitively."""
+        if not tool_name:
+            return None
+        tool = self.all_tools.get(tool_name, None)
+        if tool is not None:
+            return tool
+        tool_name_lower = tool_name.lower()
+        for name, obj in self.all_tools.items():
+            if name.lower() == tool_name_lower:
+                return obj
+        return None
+
+    def get_toolchanger_by_name(self, tc_name: str) -> typing.Optional["ktc_toolchanger.KtcToolchanger"]:
+        """Looks up a toolchanger by name case-insensitively."""
+        if not tc_name:
+            return None
+        tc = self.all_toolchangers.get(tc_name, None)
+        if tc is not None:
+            return tc
+        tc_name_lower = tc_name.lower()
+        for name, obj in self.all_toolchangers.items():
+            if name.lower() == tc_name_lower:
+                return obj
+        return None
 
     def get_tool_from_gcmd(
         self, gcmd: "gcode.GCodeCommand", allow_invalid_active_tool: bool = True,
@@ -967,7 +1136,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
         tool_name: str = gcmd.get("TOOL", None)  # type: ignore
         tool_nr: int = gcmd.get_int("T", self.TOOL_NUMBERLESS_N)  # type: ignore
         if tool_name:
-            tool = self.all_tools.get(tool_name, None)
+            tool = self.get_tool_by_name(tool_name)
             if not tool:
                 raise gcmd.error("Tool %s not found" % (tool_name))
         elif tool_nr != self.TOOL_NUMBERLESS_N:
@@ -997,6 +1166,8 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
                 "ktc_toolchanger " + toolchanger_name, None
             )
             if not toolchanger:
+                toolchanger = self.get_toolchanger_by_name(toolchanger_name)
+            if not toolchanger:
                 raise gcmd.error("Toolchanger %s not found" % (toolchanger_name))
         elif explicit:
             return None # type: ignore
@@ -1006,7 +1177,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
                     "No toolchanger specified and more than one available."
                     + f" Available toolchangers: {self.all_toolchangers.keys()}"
                     )
-            toolchanger = self.all_toolchangers[0]
+            toolchanger = self.default_toolchanger
         return toolchanger
 
     def traverse_tools_from_deepest(self, func):
@@ -1099,6 +1270,173 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
                 + f"- Time spent deselecting: \
                     {self.log.seconds_to_human_string(time_deselecting)}\n"
             )
+
+    cmd_KTC_SAFETY_UNLOCK_help = (
+        "[TOOLCHANGER=<name>]\n"
+        + "Unlock safety lockout, evaluate sensors or prior state, and synchronize tool status."
+    )
+
+    def cmd_KTC_SAFETY_UNLOCK(self, gcmd: "gcode.GCodeCommand"):
+        try:
+            tc_name = gcmd.get("TOOLCHANGER", None)
+            if tc_name:
+                tc = self.get_toolchanger_by_name(tc_name)
+                if not tc:
+                    raise gcmd.error(f"Toolchanger {tc_name} not found")
+            else:
+                tc = self.default_toolchanger
+
+            if not tc or not getattr(tc, "safety", None):
+                raise gcmd.error("No valid toolchanger or safety module found.")
+
+            tc.safety.unlock()
+        except Exception as e:
+            raise self.printer.command_error(
+                f"Error unlocking safety with command {gcmd.get_commandline()}: {str(e)}"
+            ) from e
+
+    cmd_KTC_SAFETY_ENABLE_help = (
+        "[TOOLCHANGER=<name>]\n"
+        + "Enable extended tool safety monitoring."
+    )
+
+    def cmd_KTC_SAFETY_ENABLE(self, gcmd: "gcode.GCodeCommand"):
+        try:
+            tc_name = gcmd.get("TOOLCHANGER", None)
+            if tc_name:
+                tc = self.get_toolchanger_by_name(tc_name)
+                if not tc:
+                    raise gcmd.error(f"Toolchanger {tc_name} not found")
+                toolchangers = [tc]
+            else:
+                toolchangers = list(self.all_toolchangers.values())
+
+            for tc in toolchangers:
+                if getattr(tc, "safety", None):
+                    tc.safety.enabled = True
+                    gcmd.respond_info(f"KTC SAFETY: Monitoring enabled for toolchanger '{tc.name}'.")
+        except Exception as e:
+            raise self.printer.command_error(
+                f"Error enabling safety with command {gcmd.get_commandline()}: {str(e)}"
+            ) from e
+
+    cmd_KTC_SAFETY_DISABLE_help = (
+        "[TOOLCHANGER=<name>]\n"
+        + "Disable extended tool safety monitoring."
+    )
+
+    def cmd_KTC_SAFETY_DISABLE(self, gcmd: "gcode.GCodeCommand"):
+        try:
+            tc_name = gcmd.get("TOOLCHANGER", None)
+            if tc_name:
+                tc = self.get_toolchanger_by_name(tc_name)
+                if not tc:
+                    raise gcmd.error(f"Toolchanger {tc_name} not found")
+                toolchangers = [tc]
+            else:
+                toolchangers = list(self.all_toolchangers.values())
+
+            for tc in toolchangers:
+                if getattr(tc, "safety", None):
+                    tc.safety.enabled = False
+                    gcmd.respond_info(f"KTC SAFETY: Monitoring disabled for toolchanger '{tc.name}'.")
+        except Exception as e:
+            raise self.printer.command_error(
+                f"Error disabling safety with command {gcmd.get_commandline()}: {str(e)}"
+            ) from e
+
+    cmd_KTC_SAFETY_QUERY_help = (
+        "[TOOLCHANGER=<name>] [TOOL=<name> | T=<index>]\n"
+        + "Query extended tool safety status and switch trigger states."
+    )
+
+    def cmd_KTC_SAFETY_QUERY(self, gcmd: "gcode.GCodeCommand"):
+        try:
+            tc_name = gcmd.get("TOOLCHANGER", None)
+            if tc_name:
+                tc = self.get_toolchanger_by_name(tc_name)
+                if not tc:
+                    raise gcmd.error(f"Toolchanger {tc_name} not found")
+            else:
+                tc = self.default_toolchanger
+
+            tool = self.get_tool_from_gcmd(gcmd, allow_invalid_active_tool=True, explicit=True)
+            if tool is None and tc:
+                if tc.selected_tool not in tc.INVALID_TOOLS and tc.selected_tool is not None:
+                    tool = tc.selected_tool
+                elif self.active_tool not in self.INVALID_TOOLS and self.active_tool is not None:
+                    tool = self.active_tool
+
+            if not tc or not getattr(tc, "safety", None):
+                raise gcmd.error("No valid toolchanger or safety module found.")
+
+            safety = tc.safety
+            is_present = safety.query_tool_present(tool)
+            if safety.carriage_sensor:
+                c_trig = "TRIGGERED" if safety.carriage_sensor.is_triggered() else "OPEN"
+                carriage_status = (
+                    f"{c_trig} (pin: {safety.carriage_sensor.pin_name}, state: {safety.carriage_sensor.state}, "
+                    f"events: {safety.carriage_sensor.event_count})"
+                )
+            else:
+                carriage_status = "NOT_CONFIGURED"
+
+            tool_reports = []
+            tools_to_report = list(tc.tools.values())
+            if not tools_to_report:
+                tools_to_report = [
+                    t for t in self.all_tools.values()
+                    if t not in self.INVALID_TOOLS and getattr(t, "toolchanger", None) == tc
+                ]
+
+            for t in tools_to_report:
+                th_sensor = getattr(t, "tool_present_sensor", None)
+                dk_sensor = getattr(t, "dock_sensor", None)
+                if th_sensor:
+                    th_trig = "TRIGGERED" if th_sensor.is_triggered() else "OPEN"
+                    tool_reports.append(
+                        f"// Toolhead Sensor ({t.name}): {th_trig} "
+                        f"(pin: {th_sensor.pin_name}, state: {th_sensor.state}, "
+                        f"events: {th_sensor.event_count})"
+                    )
+                else:
+                    tool_reports.append(f"// Toolhead Sensor ({t.name}): NOT_CONFIGURED")
+
+                if dk_sensor:
+                    dk_trig = "TRIGGERED" if dk_sensor.is_triggered() else "OPEN"
+                    tool_reports.append(
+                        f"// Dock Sensor ({t.name}): {dk_trig} "
+                        f"(pin: {dk_sensor.pin_name}, state: {dk_sensor.state}, "
+                        f"events: {dk_sensor.event_count})"
+                    )
+
+            if not tool_reports:
+                tool_reports.append("// Toolhead Sensor: NOT_CONFIGURED")
+                tool_reports.append("// Dock Sensor: NOT_CONFIGURED")
+
+            active_name = (
+                tool.name if tool and tool not in self.INVALID_TOOLS
+                else tc.selected_tool.name if getattr(tc, "selected_tool", None) and tc.selected_tool not in self.INVALID_TOOLS
+                else "None"
+            )
+
+            event_delay = safety._resolve_event_delay(tool=tool)
+
+            msg_lines = [
+                f"// --- KTC SAFETY STATUS ({tc.name}) ---",
+                f"// Safety Enabled: {safety.enabled}",
+                f"// Toolchanger State: {tc.state}",
+                f"// Active / Selected Tool: {active_name}",
+                f"// Tool Present: {is_present}",
+                f"// Carriage Sensor: {carriage_status}",
+                f"// Event Delay: {event_delay:.3f}s",
+            ] + tool_reports
+            msg = "\n".join(msg_lines)
+            gcmd.respond_info(msg)
+        except Exception as e:
+            raise self.printer.command_error(
+                f"Error querying safety with command {gcmd.get_commandline()}: {str(e)}"
+            ) from e
 
 def load_config(config):
     # prof = cProfile.Profile()

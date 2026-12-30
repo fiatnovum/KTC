@@ -141,6 +141,68 @@ When not specified they will be initialized with the default value as below.
 #     not being used. When selecting the tool again, it will enter active mode and heat
 #     back up.
 
+#tool_present_pin = None
+#   Optional MCU input pin connected to the physical tool presence switch.
+#   Can also be named tool_present_sensor.
+#   Can be configured on [ktc_toolchanger] (carriage sensor) or [ktc_tool] (toolhead sensor).
+#   Supports hardware MCU pins with optional pullup (^) and inversion (!), e.g. ^!PG12.
+#   If not configured, safety transparently falls back to software state.
+#dock_pin = None
+#   Optional MCU input pin connected to a switch on the tool dock.
+#   Can also be named dock_sensor. Configured on [ktc_tool].
+
+#prevent_toolchange_on_reboot_attached = True
+#   If True and a tool presence switch detects a tool is attached on startup/reboot,
+#   the toolchanger is placed in ERROR state to prevent unexpected blind tool changes.
+#   Run KTC_SAFETY_UNLOCK to clear the error.
+
+#verify_tool_pickup = True
+#   If True and a sensor is present, verifies that the tool presence switch is
+#   triggered after tool_select_gcode. If not, sets ERROR and runs on_tool_change_error_gcode.
+
+#verify_tool_dropoff = True
+#   If True and a sensor is present, verifies that the tool presence switch is
+#   released after tool_deselect_gcode. If not, sets ERROR and runs on_tool_change_error_gcode.
+
+#on_tool_drop_gcode = PAUSE
+#   G-code macro or command to execute if a tool presence switch opens unexpectedly
+#   while a tool is active/engaged. Default is PAUSE.
+#   Provides 'myself' (with .name and .number), 'toolchanger', 'ktc', and 'STATE_TYPE'.
+
+#event_delay = 0.25
+#   Minimum amount of time in seconds (default 0.25, i.e. 250ms) that a tool presence switch
+#   must continuously remain untriggered while moving or mounted before declaring an unexpected tool drop.
+#   Filters transient contact chatter, electrical noise, or vibrations.
+#   Set to 0 to disable delay and trigger immediately on switch release.
+
+#on_tool_mount_gcode =
+#   G-code macro or command to execute when a tool is physically mounted or reconnected.
+#   Provides 'myself' (with .name and .number), 'toolchanger', 'ktc', and 'STATE_TYPE'.
+
+#on_tool_dismount_gcode =
+#   G-code macro or command to execute when a tool is manually dismounted while idle (READY) or in ERROR.
+#   (Note: during active/engaged printing, an unexpected detachment triggers on_tool_drop_gcode instead).
+#   Provides 'myself' (with .name and .number), 'toolchanger', 'ktc', and 'STATE_TYPE'.
+
+#on_reboot_tool_attached_gcode =
+#   G-code macro or command to execute when a tool is sensed attached on reboot.
+#   Provides 'myself', 'toolchanger', 'ktc', and 'STATE_TYPE'.
+
+#on_reboot_tool_attached_delay = 2.0
+#   Delay in seconds before executing on_reboot_tool_attached_gcode and printing
+#   the reboot safety warning to the console. Default is 2.0 seconds, allowing
+#   Moonraker and web clients (Mainsail/Fluidd) time to connect and render console
+#   messages and action prompts/dialogs. Set to 0 to run immediately.
+
+#on_tool_change_error_gcode = PAUSE
+#   G-code macro or command to execute if pickup or dropoff switch verification fails.
+#   Can also be named failure_gcode or on_failure_gcode. Default is PAUSE.
+#   Can be set on [ktc], [ktc_toolchanger], or per-tool on [ktc_tool].
+#   Provides 'myself', 'toolchanger', 'ktc', and 'STATE_TYPE'.
+
+#on_set_active_tool_gcode =
+#   G-code macro or command to execute when KTC_SET_ACTIVE_TOOL is called manually.
+#   Provides 'myself' (with .name and .number), 'toolchanger', 'ktc', and 'STATE_TYPE'.
 ```
 
 ### ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) Custom parameters

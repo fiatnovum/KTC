@@ -2,6 +2,7 @@
 # Log and statistics module
 #
 # Copyright (C) 2024 Andrei Ignat <andrei@ignat.se>
+# Copyright (C) 2026 Asher Edwards <asher@fiatnovum.com>
 #
 # Based on and inspired by ERCF-Software-V3      Copyright (C) 2021  moggieuk#6538 (discord)
 #
@@ -16,8 +17,11 @@ import typing
 
 # Only import these modules in Dev environment. Consult Dev_doc.md for more info.
 if typing.TYPE_CHECKING:
-    from ...klipper.klippy import configfile, gcode
-    from ...klipper.klippy import klippy
+    try:
+        from klippy import configfile, gcode, klippy
+    except (ImportError, ValueError):
+        from ...klipper.klippy import configfile, gcode
+        from ...klipper.klippy import klippy
     from . import ktc_toolchanger, ktc_tool, ktc_persisting, ktc, ktc_heater
 
 LINE_SEPARATOR = "\n--------------------------------------------------------\n"
@@ -86,6 +90,7 @@ class KtcLog:
             self.debug("Forced rollover of KTC log file done.")
 
         # Statistics variables
+        self._ktc = None
         self.changer_stats: typing.Dict[str, ChangerStatisticsClass] = {}
         self.tool_stats: typing.Dict[str, ToolStatisticsClass] = {}
         self.print_changer_stats: typing.Dict[str, ChangerStatisticsClass] = {}
@@ -284,7 +289,7 @@ class KtcLog:
         self.always("Reseting KTC statistics.")
 
         self.changer_stats = {}
-        for changer in self.printer.lookup_objects("ktc_tool_changer"):
+        for changer in self.printer.lookup_objects("ktc_toolchanger"):
             self.changer_stats[str(changer[0]).split(" ", 1)[1]] = ChangerStatisticsClass()
 
         self.tool_stats = {}
@@ -426,7 +431,7 @@ class KtcLog:
         changer_stats = ChangerStatisticsClass()
         if changer_name is None or changer_name == "":
             # Add up all the stats for all changers
-            for item in self.printer.lookup_objects("ktc_tool_changer"):
+            for item in self.printer.lookup_objects("ktc_toolchanger"):
                 item_name = str(item[0]).split(" ", 1)[1]
                 # Check if we display the stats for the start of the print or the total stats
                 if not since_print_start:
@@ -514,7 +519,7 @@ class KtcLog:
         if t.selects_started > 0 or not since_print_start:
             result += "\n%s selects completed(%.1f%%)" % (
                 KtcLog.bignumber_to_human_string(t.selects_completed),
-                (t.selects_completed / t.selects_started * 100),
+                (safe_division(t.selects_completed, t.selects_started) * 100),
             )
             result += " in %s." % (KtcLog.seconds_to_human_string(t.time_spent_selecting))
             result += " Avg. %s." % (
@@ -528,7 +533,7 @@ class KtcLog:
         if t.deselects_started > 0:
             result += "\n%s deselects completed(%.1f%%)" % (
                 KtcLog.bignumber_to_human_string(t.deselects_completed),
-                (t.deselects_completed / t.deselects_started * 100),
+                (safe_division(t.deselects_completed, t.deselects_started) * 100),
             )
             result += " in %s." % (KtcLog.seconds_to_human_string(t.time_spent_deselecting))
             result += " Avg. %s." % (
@@ -612,6 +617,8 @@ class KtcLog:
             f"track_heater_active_start: Tool: {tool.name}")
 
     def track_heater_active_end_for_tools_having_heater(self, heater: 'ktc_heater.KtcHeater'):
+        if self._ktc is None:
+            return
         for tool in self._ktc.all_tools.values():
             if tool not in self._ktc.INVALID_TOOLS:
                 # self.debug(
@@ -650,6 +657,8 @@ class KtcLog:
     def track_heater_standby_start_for_standby_tools_having_heater(
         self, heater: 'ktc_heater.KtcHeater'):
         '''Called by the HeaterTimer when the heater is set to standby.'''
+        if self._ktc is None:
+            return
         for tool in self._ktc.all_tools.values():
             if tool not in self._ktc.INVALID_TOOLS:
                 # self.debug(
@@ -672,6 +681,8 @@ class KtcLog:
 
     def track_heater_end_for_tools_having_heater(self, heater: 'ktc_heater.KtcHeater'):
         '''Called by the HeaterTimer when the heater is set to off.'''
+        if self._ktc is None:
+            return
         for tool in self._ktc.all_tools.values():
             if tool not in self._ktc.INVALID_TOOLS:
                 if self.tool_stats[tool.name].start_time_heater_standby:
@@ -720,6 +731,7 @@ class KtcLog:
 
             final_time = getattr(self.tool_stats[tool.name], final_time_key, 0)
             final_time += time_spent
+            setattr(self.tool_stats[tool.name], final_time_key, final_time)
 
             setattr(self.tool_stats[tool.name], "start_" + final_time_key, 0)
         except Exception as e:
@@ -802,7 +814,7 @@ class KtcLog:
     def cmd_KTC_SET_LOG_LEVEL(self, gcmd):
         self.log_level = gcmd.get_int("LEVEL", self.log_level, minval=0, maxval=4)
         self.logfile_level = gcmd.get_int(
-            "LOGFILE", self.logfile_level, minval=0, maxval=4
+            "LOGFILE", self.logfile_level, minval=-1, maxval=4
         )
 
     cmd_KTC_LOG_ALWAYS_help = "Log allways MSG"
@@ -866,6 +878,7 @@ class KtcQueueListener(logging.handlers.TimedRotatingFileHandler):
     def stop(self):
         self.bg_queue.put_nowait(None)
         self.bg_thread.join()
+        self.close()
 
 
 ####################################

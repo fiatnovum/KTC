@@ -2,6 +2,7 @@
 # Toollock and general Tool support
 #
 # Copyright (C) 2024  Andrei Ignat <andrei@ignat.se>
+# Copyright (C) 2026 Asher Edwards <asher@fiatnovum.com>
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 #
@@ -11,11 +12,16 @@ import typing
 # import cProfile, pstats
 from enum import unique
 from .ktc_base import KtcConstantsClass, KtcBaseChangerClass, KtcConfigurableEnum # pylint: disable=relative-beyond-top-level
+from .ktc_safety import KtcSafety # pylint: disable=relative-beyond-top-level
 
 # Only import these modules in Dev environment. Consult Dev_doc.md for more info.
 if typing.TYPE_CHECKING:
-    from ...klipper.klippy import configfile
-    from ...klipper.klippy.extras import gcode_macro as klippy_gcode_macro
+    try:
+        from klippy import configfile
+        from klippy.extras import gcode_macro as klippy_gcode_macro
+    except (ImportError, ValueError):
+        from ...klipper.klippy import configfile
+        from ...klipper.klippy.extras import gcode_macro as klippy_gcode_macro
     from . import ktc_tool
 
 @typing.final
@@ -28,6 +34,8 @@ class KtcToolchanger(KtcBaseChangerClass, KtcConstantsClass):
     def __init__(self, config: 'configfile.ConfigWrapper'):
         # Most of the function is inherited from the base class.
         super().__init__(config)
+
+        self.safety = KtcSafety(self, config)
 
         # When is the toolchanger initialized in relation to printer start and homing.
         self.init_mode = self.InitModeType.get_value_from_configuration(
@@ -66,6 +74,7 @@ class KtcToolchanger(KtcBaseChangerClass, KtcConstantsClass):
         super().configure_inherited_params()
         self.gcode_macro = typing.cast('klippy_gcode_macro.PrinterGCodeMacro', # type: ignore # pylint: disable=attribute-defined-outside-init
                                   self.printer.lookup_object("gcode_macro"))    # type: ignore
+        self.safety.configure_inherited_params()
         self.state = self.StateType.CONFIGURED  # pylint: disable=attribute-defined-outside-init # pylint bug
 
     def initialize(self):
@@ -102,10 +111,18 @@ class KtcToolchanger(KtcBaseChangerClass, KtcConstantsClass):
 
         # Set the active tool to the tool with the name from the persistent variables.
         # If not found in the tools that are loaded for this changer, set it to TOOL_UNKNOWN.
-        if selected_tool_name == self.TOOL_NONE.name:
+        if selected_tool_name == self.TOOL_NONE.name.lower():
             self.selected_tool = self.TOOL_NONE
         else:
-            self.selected_tool = self.tools.get(selected_tool_name, self.TOOL_UNKNOWN)
+            matched_tool = None
+            for t_name, t_obj in self.tools.items():
+                if t_name.lower() == selected_tool_name:
+                    matched_tool = t_obj
+                    break
+            self.selected_tool = matched_tool if matched_tool is not None else self.TOOL_UNKNOWN
+
+        if self._ktc and self.selected_tool not in self.INVALID_TOOLS:
+            self._ktc.active_tool = self.selected_tool
 
         if (self.selected_tool == self.TOOL_UNKNOWN and
             selected_tool_name != self.TOOL_UNKNOWN.name
@@ -136,8 +153,9 @@ class KtcToolchanger(KtcBaseChangerClass, KtcConstantsClass):
         else:
             self.state = self.StateType.READY
 
-        # Set the tool as engaged. Fir tools it is equivalent to selected.
-        self.selected_tool.state = self.StateType.ENGAGED
+        # Set the tool as engaged if a tool was restored.
+        if self.selected_tool not in self.INVALID_TOOLS:
+            self.selected_tool.state = self.StateType.ENGAGED
 
     def engage(self, disregard_engaged=False):
         '''Engage the lock on the tool so it can be removed.'''
@@ -250,13 +268,8 @@ class KtcToolchanger(KtcBaseChangerClass, KtcConstantsClass):
         if self._ktc.propagate_state:
             self._ktc.state = value
 
-        if value == self.StateType.ENGAGING:
-            self.selected_tool = self.TOOL_UNKNOWN
-        elif value == self.StateType.READY:
-            self.selected_tool = self.TOOL_NONE
-        elif value == self.StateType.ERROR:
-            self.log.always("KTC is now in error state.")
-            self.selected_tool = self.TOOL_UNKNOWN
+        if value == self.StateType.ERROR:
+            self.log.always("KTC Toolchanger %s is now in error state." % self.name)
 
     def get_status(self, eventtime=None):   # pylint: disable=unused-argument
         selected_tool_name = self.selected_tool.name if getattr(self, "selected_tool", None) is not None else ""
@@ -267,6 +280,8 @@ class KtcToolchanger(KtcBaseChangerClass, KtcConstantsClass):
             "selected_tool_n": selected_tool_number,
             "state": self.state,
             "init_mode": self.init_mode,
+            "safety_enabled": self.safety.enabled if getattr(self, "safety", None) is not None else False,
+            "tool_present": self.safety.query_tool_present() if getattr(self, "safety", None) is not None else None,
             "tools": list(self.tools) if getattr(self, "tools", None) is not None else [],
             "params_available": str(self.params.keys()),
             **self.params,

@@ -2,6 +2,7 @@
 # Heater control for controlling the temperature of the tools
 #
 # Copyright (C) 2024 Andrei Ignat <andrei@ignat.se>
+# Copyright (C) 2026 Asher Edwards <asher@fiatnovum.com>
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 import typing, dataclasses
@@ -9,8 +10,12 @@ from enum import IntEnum, unique
 
 # Only import these modules in Dev environment. Consult Dev_doc.md for more info.
 if typing.TYPE_CHECKING:
-    from ...klipper.klippy import configfile, gcode, klippy, reactor
-    from ...klipper.klippy.extras import heaters as klippy_heaters
+    try:
+        from klippy import configfile, gcode, klippy, reactor
+        from klippy.extras import heaters as klippy_heaters
+    except (ImportError, ValueError):
+        from ...klipper.klippy import configfile, gcode, klippy, reactor
+        from ...klipper.klippy.extras import heaters as klippy_heaters
 
     # from ...klipper.klippy.extras import gcode_macro as klippy_gcode_macro
     from . import ktc_log, ktc_toolchanger, ktc_tool, ktc

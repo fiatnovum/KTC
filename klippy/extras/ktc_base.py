@@ -4,6 +4,7 @@
 # This should not import any other KTC module but can be imported by any KTC module.
 #
 # Copyright (C) 2024 Andrei Ignat <andrei@ignat.se>
+# Copyright (C) 2026 Asher Edwards <asher@fiatnovum.com>
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 #
@@ -20,9 +21,13 @@ from .ktc_heater import (   # pylint: disable=relative-beyond-top-level
 
 # Only import these modules in Dev environment. Consult Dev_doc.md for more info.
 if typing.TYPE_CHECKING:
-    from ...klipper.klippy import configfile, gcode, klippy
-    from ...klipper.klippy.extras import gcode_macro as klippy_gcode_macro
-    from . import ktc_log, ktc_toolchanger, ktc_tool, ktc, ktc_persisting
+    try:
+        from klippy import configfile, gcode, klippy
+        from klippy.extras import gcode_macro as klippy_gcode_macro
+    except (ImportError, ValueError):
+        from ...klipper.klippy import configfile, gcode, klippy
+        from ...klipper.klippy.extras import gcode_macro as klippy_gcode_macro
+    from . import ktc_log, ktc_toolchanger, ktc_tool, ktc, ktc_persisting, ktc_safety
 
 # Value of Unknown and None tools.
 TOOL_NUMBERLESS_N = -3
@@ -45,6 +50,17 @@ PARAMS_TO_INHERIT = {"_engage_gcode": "",
                          DEFAULT_HEATER_ACTIVE_TO_STANDBY_DELAY,
                      "_heater_standby_to_powerdown_delay_in_config":
                          DEFAULT_HEATER_STANDBY_TO_POWERDOWN_DELAY,
+                     "prevent_toolchange_on_reboot_attached": True,
+                     "verify_tool_pickup": True,
+                     "verify_tool_dropoff": True,
+                     "_on_tool_drop_gcode": "PAUSE",
+                     "event_delay": 0.25,
+                     "_on_reboot_tool_attached_gcode": "",
+                     "on_reboot_tool_attached_delay": 2.0,
+                     "_on_tool_change_error_gcode": "PAUSE",
+                     "_on_set_active_tool_gcode": "",
+                     "_on_tool_mount_gcode": "",
+                     "_on_tool_dismount_gcode": "",
                      }
 
 class KtcConfigurableEnum(Enum):
@@ -118,6 +134,40 @@ class KtcBaseClass:
 
         self._heaters_config: str = self.config.get("heater", None)    # type: ignore
 
+        # Extended tool safety options
+        self.tool_present_pin = config.get(
+            "tool_present_pin",
+            config.get("tool_present_sensor", None)
+        )
+        self.dock_pin = config.get(
+            "dock_pin",
+            config.get("dock_sensor", None)
+        )
+        self.prevent_toolchange_on_reboot_attached = config.getboolean(
+            "prevent_toolchange_on_reboot_attached", None)
+        self.verify_tool_pickup = config.getboolean(
+            "verify_tool_pickup", None)
+        self.verify_tool_dropoff = config.getboolean(
+            "verify_tool_dropoff", None)
+        self._on_tool_drop_gcode = config.get("on_tool_drop_gcode", None)
+        self.event_delay = config.getfloat("event_delay", None, minval=0.0)
+        self._on_reboot_tool_attached_gcode = config.get("on_reboot_tool_attached_gcode", None)
+        self.on_reboot_tool_attached_delay = config.getfloat(
+            "on_reboot_tool_attached_delay",
+            config.getfloat("reboot_tool_attached_delay", None, minval=0.0),
+            minval=0.0,
+        )
+        self._on_tool_change_error_gcode = config.get(
+            "on_tool_change_error_gcode",
+            config.get("failure_gcode", config.get("on_failure_gcode", None))
+        )
+        self._on_set_active_tool_gcode = config.get(
+            "on_set_active_tool_gcode",
+            config.get("set_active_tool_gcode", None),
+        )
+        self._on_tool_mount_gcode = config.get("on_tool_mount_gcode", None)
+        self._on_tool_dismount_gcode = config.get("on_tool_dismount_gcode", None)
+
         # Minimum time is 0.1 seconds. 0 disables the timer thus never changes the temperature.
         self._heater_active_to_standby_delay_in_config = self.config.getfloat(
             "heater_active_to_standby_delay", None, 0.1)    # type: ignore
@@ -139,7 +189,7 @@ class KtcBaseClass:
                 raise config.error(errmsg)
             else:
                 if fan[1] is not None:
-                    fan[1] = fan[1]
+                    fan[1] = float(fan[1])
             if fan[1] < 0 or fan[1] > 1:
                 raise config.error(errmsg)
             if len(fan) != 2:
@@ -165,10 +215,10 @@ class KtcBaseClass:
                         if init == "init_global_offset" and self.__class__.__name__ != "Ktc":
                             raise ValueError(
                                 "init_global_offset is only valid for the topmost KTC object.")
-                        elif init != "init_global_offset" or init == "init_offset":
+                        elif init != "init_global_offset" and init != "init_offset":
                             raise ValueError(
                                 f"Invalid initializing option name {init} "
-                                + "for {self.config.get_name()}.")
+                                + f"for {self.config.get_name()}.")
                         v = typing.cast(str, config.get(init)).replace(" ", "")
                         if v:
                             vl = [float(x) for x in v.split(",")]
@@ -234,15 +284,14 @@ class KtcBaseClass:
             for attr, _ in PARAMS_TO_INHERIT.items():
                 if getattr(self, attr) is None:
                     setattr(self, attr, getattr(parent, attr))
+            for v in parent.params: # type: ignore
+                if v not in self.params:
+                    self.params[v] = parent.params[v]   # type: ignore
         else:
             # For top ktc object initialize unused parameters.
             for attr, default_value in PARAMS_TO_INHERIT.items():
                 if getattr(self, attr) is None:
                     setattr(self, attr, default_value)
-
-            for v in parent.params: # type: ignore
-                if v not in self.params:
-                    self.params[v] = parent.params[v]   # type: ignore
 
     @staticmethod
     def get_params_dict_from_config(config: 'configfile.ConfigWrapper'):
@@ -374,7 +423,7 @@ class KtcBaseClass:
 
     def run_with_profile(self, method, *args, **kwargs):
         '''Run a profile on a method. Used for debugging.'''
-        if not self.run_with_profile:
+        if not getattr(self, "debug_with_profile", False):
             method(*args, **kwargs)
             return
         pr = cProfile.Profile()
@@ -411,6 +460,7 @@ class KtcBaseChangerClass(KtcBaseClass):
         self.tools: dict[str, 'ktc_tool.KtcTool'] = {}
         self._engage_gcode_template: klippy_gcode_macro.GCodeMacro = None # type: ignore
         self._disengage_gcode_template: klippy_gcode_macro.GCodeMacro = None # type: ignore
+        self.safety: 'ktc_safety.KtcSafety' = None # type: ignore
 
 class KtcBaseToolClass(KtcBaseClass):
     '''Base class for tools. Contains common methods and properties.'''
@@ -424,6 +474,8 @@ class KtcBaseToolClass(KtcBaseClass):
         self._toolchanger: 'ktc_toolchanger.KtcToolchanger' = None   # type: ignore
         self.toolchanger: 'ktc_toolchanger.KtcToolchanger' = self._toolchanger # type: ignore
         self.extruder = KtcToolExtruder(self)
+        self.tool_present_sensor: typing.Optional['ktc_safety.KtcSwitchSensor'] = None
+        self.dock_sensor: typing.Optional['ktc_safety.KtcSwitchSensor'] = None
 
     @KtcBaseClass.state.setter
     def state(self, value):
@@ -438,9 +490,9 @@ class KtcBaseToolClass(KtcBaseClass):
         if self._ktc.propagate_state:
             self.toolchanger.state = value
 
-        if value == self.StateType.SELECTED and self._ktc.propagate_state:
+        if self.state == self.StateType.SELECTED and self._ktc.propagate_state:
             self.toolchanger.selected_tool = self   # type: ignore # Child class
-        elif value == self.StateType.ACTIVE and self._ktc.propagate_state:
+        elif self.state == self.StateType.ACTIVE and self._ktc.propagate_state:
             self.toolchanger.selected_tool = self   # type: ignore # Child class
             self._ktc.active_tool = self
 
