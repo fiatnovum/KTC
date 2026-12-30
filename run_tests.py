@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# KTC Test Runner CLI
-# Runs test suite and verifies type stubs for KTC without requiring Klipper source
+# Kambium Test Runner CLI
+# Runs test suite and verifies type stubs for Kambium without requiring Klipper source
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 
@@ -26,13 +26,13 @@ class Color:
 def print_banner() -> None:
     print(f"{Color.CYAN}{Color.BOLD}")
     print("=======================================================")
-    print("   KTC (Klipper Tool Changer) Comprehensive Test Suite  ")
+    print("   Kambium Comprehensive Test Suite  ")
     print("=======================================================")
     print(f"{Color.RESET}")
 
 
 def run_type_check() -> bool:
-    """Validate that PEP 484 type stubs and all KTC modules resolve cleanly."""
+    """Validate that PEP 484 type stubs and all Kambium modules resolve cleanly."""
     print(f"\n{Color.BLUE}--> Verifying PEP 484 Type Stubs (.pyi)...{Color.RESET}")
     repo_dir = os.path.dirname(os.path.abspath(__file__))
     stubs_dir = os.path.join(repo_dir, "typings", "klippy")
@@ -59,17 +59,17 @@ def run_type_check() -> bool:
             print(f"  {Color.RED}✖{Color.RESET} typings/klippy/{stub:<30} MISSING")
             all_ok = False
 
-    print(f"\n{Color.BLUE}--> Verifying KTC Module Resolution...{Color.RESET}")
+    print(f"\n{Color.BLUE}--> Verifying Kambium Module Resolution...{Color.RESET}")
     modules = [
-        "klippy.extras.ktc_base",
-        "klippy.extras.ktc_heater",
-        "klippy.extras.ktc_log",
-        "klippy.extras.ktc_persisting",
-        "klippy.extras.ktc_safety",
-        "klippy.extras.ktc_tool",
-        "klippy.extras.ktc_toolchanger",
-        "klippy.extras.ktc_tools_calibrate",
-        "klippy.extras.ktc",
+        "klippy.extras.kmb_base",
+        "klippy.extras.kmb_heater",
+        "klippy.extras.kmb_log",
+        "klippy.extras.kmb_persisting",
+        "klippy.extras.kmb_safety",
+        "klippy.extras.kmb_tool",
+        "klippy.extras.kmb_toolchanger",
+        "klippy.extras.kmb_tools_calibrate",
+        "klippy.extras.kmb",
     ]
 
     for mod_name in modules:
@@ -84,7 +84,7 @@ def run_type_check() -> bool:
 
 
 def compute_code_coverage() -> None:
-    """Source line metrics calculator for KTC modules."""
+    """Source line metrics calculator for Kambium modules."""
     print(f"\n{Color.BLUE}--> Source Code Metrics & Module Inspection...{Color.RESET}")
     repo_dir = os.path.dirname(os.path.abspath(__file__))
     extras_dir = os.path.join(repo_dir, "klippy", "extras")
@@ -94,7 +94,7 @@ def compute_code_coverage() -> None:
 
     total_lines = 0
     for filename in sorted(os.listdir(extras_dir)):
-        if filename.startswith("ktc") and filename.endswith(".py"):
+        if filename.startswith("kmb") and filename.endswith(".py"):
             path = os.path.join(extras_dir, filename)
             with open(path, "r", encoding="utf-8") as f:
                 lines = len(f.readlines())
@@ -102,11 +102,11 @@ def compute_code_coverage() -> None:
             print(f"  {filename:<30} {lines:<10} {Color.GREEN}Active{Color.RESET}")
 
     print("  " + "-" * 58)
-    print(f"  {'Total KTC Codebase':<30} {total_lines:<10} {Color.GREEN}Verified{Color.RESET}\n")
+    print(f"  {'Total Kambium Codebase':<30} {total_lines:<10} {Color.GREEN}Verified{Color.RESET}\n")
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="KTC Test Runner CLI")
+    parser = argparse.ArgumentParser(description="Kambium Test Runner CLI")
     parser.add_argument("-v", "--verbose", action="store_true", help="Verbose test execution")
     parser.add_argument("-k", "--filter", type=str, default="", help="Filter tests by name pattern")
     parser.add_argument("-u", "--unit", action="store_true", help="Run only unit tests")

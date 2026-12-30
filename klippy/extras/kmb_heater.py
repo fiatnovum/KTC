@@ -1,4 +1,4 @@
-# KTC - Klipper Tool Changer code (v.2)
+# Kambium - Tool Changer for Klipper
 # Heater control for controlling the temperature of the tools
 #
 # Copyright (C) 2024 Andrei Ignat <andrei@ignat.se>
@@ -18,7 +18,7 @@ if typing.TYPE_CHECKING:
         from ...klipper.klippy.extras import heaters as klippy_heaters
 
     # from ...klipper.klippy.extras import gcode_macro as klippy_gcode_macro
-    from . import ktc_log, ktc_toolchanger, ktc_tool, ktc
+    from . import kmb_log, kmb_toolchanger, kmb_tool, kmb
 
 DEFAULT_HEATER_ACTIVE_TO_STANDBY_DELAY = 0.1
 DEFAULT_HEATER_STANDBY_TO_POWERDOWN_DELAY = 600
@@ -57,7 +57,7 @@ class HeaterTimerType(IntEnum):
 
 # @dataclasses_json.dataclass_json
 @dataclasses.dataclass
-class KtcHeaterSettings:
+class KambiumHeaterSettings:
     name: str
     temperature_offset: float
 
@@ -85,19 +85,19 @@ class KtcHeaterSettings:
         return {"name": self.name, "temperature_offset": self.temperature_offset}
 
 
-class KtcToolExtruder:
-    def __init__(self, tool: "ktc_tool.KtcTool"):
+class KambiumToolExtruder:
+    def __init__(self, tool: "kmb_tool.KambiumTool"):
         self._tool = tool
         self._state = HeaterStateType.OFF
         self._active_temp = 0
         self._standby_temp = 0
         self._active_to_standby_delay = DEFAULT_HEATER_ACTIVE_TO_STANDBY_DELAY
         self._standby_to_powerdown_delay = DEFAULT_HEATER_STANDBY_TO_POWERDOWN_DELAY
-        self.heaters: list["KtcHeaterSettings"] = []
+        self.heaters: list["KambiumHeaterSettings"] = []
         # dataclasses.field(default_factory=list)
 
         if tool.name not in ("tool_unknown", "tool_none"):
-            self._ktc = tool._ktc
+            self._kambium = tool._kambium
 
     def heater_names(self) -> list[str]:
         return [heater.name for heater in self.heaters]
@@ -109,19 +109,19 @@ class KtcToolExtruder:
     @state.setter
     def state(self, value: HeaterStateType):
         self._state = value
-        _ktc = self._tool._ktc
-        self._tool._ktc.log.trace(
+        _kambium = self._tool._kambium
+        self._tool._kambium.log.trace(
             f"In extr. Setting heater state to {value} "
             + f"for tool {self._tool.name}"
         )
 
-        def set_heater_options(self: KtcToolExtruder, heater_settings: KtcHeaterSettings):
-            heater: KtcHeater = self._tool._ktc.all_heaters[heater_settings.name]
+        def set_heater_options(self: KambiumToolExtruder, heater_settings: KambiumHeaterSettings):
+            heater: KambiumHeater = self._tool._kambium.all_heaters[heater_settings.name]
             heater.heater_active_temp = heater_settings.temperature_offset + self.active_temp
             heater.standby_temp = heater_settings.temperature_offset + self.standby_temp
             heater.active_to_standby_delay = self.active_to_standby_delay
             heater.standby_to_powerdown_delay = self.standby_to_powerdown_delay
-            self._tool._ktc.log.trace(
+            self._tool._kambium.log.trace(
                 f"Setting heater options for heater {heater.name} "
                 + f"{heater.heater_active_temp=}, {heater.standby_temp=}, "
                 + f"{heater.active_to_standby_delay= }, {heater.standby_to_powerdown_delay= }"
@@ -129,26 +129,26 @@ class KtcToolExtruder:
 
         # Allways set active state on all heaters
         if value == HeaterStateType.ACTIVE:
-            self._tool._ktc.log.trace(
+            self._tool._kambium.log.trace(
                 "In extr. Setting heater state to ACTIVE "
                 + f"for tool {self._tool.name}"
                 + f" with active_temp {self._active_temp}"
             )
             for hs in self.heaters:
                 set_heater_options(self, hs)
-                self._tool._ktc.all_heaters[hs.name].state = value
-            self._tool._ktc.log.track_heater_active_start(self._tool)
+                self._tool._kambium.all_heaters[hs.name].state = value
+            self._tool._kambium.log.track_heater_active_start(self._tool)
             return
 
         # For STANDY and OFF, check if the heater is active on another tool.
         heaters_active_with_other_tool: list[str] = []
         invalid_tools = (
                 self._tool,
-                self._tool._ktc.TOOL_NONE,
-                self._tool._ktc.TOOL_UNKNOWN,
+                self._tool._kambium.TOOL_NONE,
+                self._tool._kambium.TOOL_UNKNOWN,
                 None,
             )
-        for tool in self._tool._ktc.all_tools.values():
+        for tool in self._tool._kambium.all_tools.values():
             if tool not in invalid_tools:
                 if tool.extruder.state == HeaterStateType.ACTIVE:
                     heaters_active_with_other_tool.extend(tool.extruder.heater_names())
@@ -156,19 +156,19 @@ class KtcToolExtruder:
         for hs in self.heaters:
             if hs.name not in heaters_active_with_other_tool:
                 if value == HeaterStateType.STANDBY:
-                    self._tool._ktc.log.trace(
+                    self._tool._kambium.log.trace(
                         f"Setting heater state to STANDBY for tool {self._tool.name}"
                         + f" with heater {hs.name}"
                     )
                     set_heater_options(self, hs)
-                self._tool._ktc.all_heaters[hs.name].state = value
+                self._tool._kambium.all_heaters[hs.name].state = value
             else:
                 # Can't track standby for tool if heater is in active state on another tool.
-                self._tool._ktc.log.trace(
+                self._tool._kambium.log.trace(
                     f"Tool {self._tool.name} has heater {hs.name} active on another tool. "
                 )
-                self._tool._ktc.log.track_heater_active_end(self._tool)
-                self._tool._ktc.log.track_heater_standby_end(self._tool)
+                self._tool._kambium.log.track_heater_active_end(self._tool)
+                self._tool._kambium.log.track_heater_standby_end(self._tool)
                 self._state = HeaterStateType.OFF
 
     @property
@@ -180,7 +180,7 @@ class KtcToolExtruder:
         self._active_temp = value
         if self.state == HeaterStateType.ACTIVE:
             for hs in self.heaters:
-                self._tool._ktc.all_heaters[hs.name].heater_active_temp = (
+                self._tool._kambium.all_heaters[hs.name].heater_active_temp = (
                     value + hs.temperature_offset
                 )
 
@@ -193,7 +193,7 @@ class KtcToolExtruder:
         self._standby_temp = value
         if self.state == HeaterStateType.STANDBY:
             for hs in self.heaters:
-                self._tool._ktc.all_heaters[hs.name].standby_temp = value
+                self._tool._kambium.all_heaters[hs.name].standby_temp = value
 
     @property
     def active_to_standby_delay(self):
@@ -210,7 +210,7 @@ class KtcToolExtruder:
             or self.state == HeaterStateType.STANDBY
         ):
             for hs in self.heaters:
-                ht = self._tool._ktc.all_heaters[hs.name]
+                ht = self._tool._kambium.all_heaters[hs.name]
                 if ht.state == HeaterStateType.ACTIVE or (
                     ht.state == HeaterStateType.STANDBY
                     and ht.timer_heater_active_to_standby_delay.counting_down
@@ -225,7 +225,7 @@ class KtcToolExtruder:
     def standby_to_powerdown_delay(self, value):
         self._standby_to_powerdown_delay = value
 
-        self._tool._ktc.log.trace(
+        self._tool._kambium.log.trace(
             f"Setting standby_to_powerdown_delay to {value} for tool {self._tool.name}"
             + f" with state {self.state}"
         )
@@ -233,33 +233,34 @@ class KtcToolExtruder:
         if self.state == HeaterStateType.STANDBY:
             for hs in self.heaters:
                 if (
-                    self._tool._ktc.all_heaters[hs.name].state
+                    self._tool._kambium.all_heaters[hs.name].state
                     == HeaterStateType.STANDBY
-                    and self._tool._ktc.all_heaters[
+                    and self._tool._kambium.all_heaters[
                         hs.name
                     ].timer_heater_standby_to_powerdown_delay.counting_down
                 ):
-                    self._tool._ktc.all_heaters[hs.name].standby_to_powerdown_delay = (
+                    self._tool._kambium.all_heaters[hs.name].standby_to_powerdown_delay = (
                         value
                     )
 
 
-class KtcHeater:
+class KambiumHeater:
     def __init__(self, config: "configfile.ConfigWrapper"):
         self.printer: "klippy.Printer" = config.get_printer()
         self.name = typing.cast(str, config.get_name().split(" ", 1)[1])
         self.temperature_offset = 0.0
+        self.log = typing.cast("kmb_log.KambiumLog", self.printer.lookup_object("kmb_log"))
 
         self._state = HeaterStateType.OFF
         # Timer to set temperature to standby temperature
         # after heater_active_to_standby_delay seconds. Set if this tool has an heaters.
-        self.timer_heater_active_to_standby_delay = KtcHeaterTimer(
+        self.timer_heater_active_to_standby_delay = KambiumHeaterTimer(
             self.printer, self, HeaterTimerType.TIMER_TO_STANDBY
         )
 
         # Timer to set temperature to 0 after heater_standby_to_powerdown_delay seconds.
         # Set if this tool has an heaters.
-        self.timer_heater_standby_to_powerdown_delay = KtcHeaterTimer(
+        self.timer_heater_standby_to_powerdown_delay = KambiumHeaterTimer(
             self.printer, self, HeaterTimerType.TIMER_TO_SHUTDOWN
         )
 
@@ -285,11 +286,11 @@ class KtcHeater:
     @active_to_standby_delay.setter
     def active_to_standby_delay(self, value: float):
         self.__active_to_standby_delay = value
-        self.printer.lookup_object("ktc_log").trace(
+        self.log.trace(
             f"Setting heater_active_to_standby_delay to {value} for heater {self.name}"
         )
         if self.state == HeaterStateType.STANDBY:
-            self.printer.lookup_object("ktc_log").trace(
+            self.log.trace(
                 f"Setting timer for active to standby to {value} for heater {self.name}"
             )
             self.timer_heater_active_to_standby_delay.set_timer(value)
@@ -301,12 +302,12 @@ class KtcHeater:
     @standby_to_powerdown_delay.setter
     def standby_to_powerdown_delay(self, value: float):
         self.__standby_to_powerdown_delay = value
-        self.printer.lookup_object("ktc_log").trace(
+        self.log.trace(
             f"Setting timer for standby to powerdown to {value} for heater {self.name}"
             + f" with state {self.state}"
         )
         if self.state == HeaterStateType.OFF:
-            self.printer.lookup_object("ktc_log").trace("State is OFF")
+            self.log.trace("State is OFF")
             self.timer_heater_standby_to_powerdown_delay.set_timer(value)
 
     @property
@@ -318,7 +319,7 @@ class KtcHeater:
         """Set the state of the heater. The state can be OFF, STANDBY or ACTIVE.
         Disregard the previous state.
         Restart the timers if the state is changed to STANDBY."""
-        self.printer.lookup_object("ktc_log").trace(
+        self.log.trace(
             f"In heater.state.setter. Setting heater state to {value} for heater {self.name}"
         )
 
@@ -329,7 +330,7 @@ class KtcHeater:
             set_timer_to_standby(NEVER)
             set_timer_to_powerdown(NEVER)
             # Log the start of the heater
-            self.printer.lookup_object("ktc_log").trace(
+            self.log.trace(
                 f"Setting heater state to ACTIVE for heater {self.name}"
                 + f" with klippy heater {self.klippy_heater.name}"
                 + f" and heater_active_temp {self.heater_active_temp}"
@@ -337,20 +338,20 @@ class KtcHeater:
             self.klippy_heater.set_temp(self.heater_active_temp)
         elif value == HeaterStateType.STANDBY:
             if self._state != HeaterStateType.ACTIVE:
-                self.printer.lookup_object("ktc_log").trace(
+                self.log.trace(
                     "Heater state is set to STANDBY without being ACTIVE first."
                     + f" State is {self._state} for heater {self.name}"
                 )
                 set_timer_to_standby(NOW)
             else:
                 if self.timer_heater_active_to_standby_delay.counting_down:
-                    self.printer.lookup_object("ktc_log").trace(
+                    self.log.trace(
                         "Heater state is set to STANDBY while the active to "
                         + "standby timer is counting down."
                     )
                     set_timer_to_standby(NOW)
                 else:
-                    self.printer.lookup_object("ktc_log").trace(
+                    self.log.trace(
                         f"Setting heater state to STANDBY for heater {self.name}"
                         + f" with klippy heater {self.klippy_heater.name}"
                         + f" and delay {self.active_to_standby_delay}"
@@ -386,9 +387,9 @@ class KtcHeater:
             self.klippy_heater.set_temp(self._standby_temp)
 
 
-class KtcHeaterTimer:
+class KambiumHeaterTimer:
     def __init__(
-        self, printer: "klippy.Printer", heater: KtcHeater, timer_type: HeaterTimerType
+        self, printer: "klippy.Printer", heater: KambiumHeater, timer_type: HeaterTimerType
     ):
         self.printer = printer
         self.heater = heater
@@ -403,7 +404,7 @@ class KtcHeaterTimer:
         self.timer_handler = None
         self.inside_timer = self.repeat = False
         self.printer.register_event_handler("klippy:ready", self.__handle_ready)
-        self.log = typing.cast("ktc_log.KtcLog", self.printer.lookup_object("ktc_log"))
+        self.log = typing.cast("kmb_log.KambiumLog", self.printer.lookup_object("kmb_log"))
 
         self.counting_down = False
         self.nextwake = self.reactor.NEVER
@@ -509,4 +510,4 @@ class KtcHeaterTimer:
 
 
 def load_config_prefix(config):
-    return KtcHeater(config)
+    return KambiumHeater(config)

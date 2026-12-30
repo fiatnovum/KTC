@@ -1,4 +1,4 @@
-name: KTC Test Suite
+name: Kambium Test Suite
 
 on:
   push:
@@ -24,7 +24,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Run KTC Tests & Types Verification
+      - name: Run Kambium Tests & Types Verification
         run: |
           python3 run_tests.py -v --coverage
 

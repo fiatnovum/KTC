@@ -1,4 +1,4 @@
-# KTC - Klipper Tool Changer code (v.2)
+# Kambium - Tool Changer for Klipper
 # Log and statistics module
 #
 # Copyright (C) 2024 Andrei Ignat <andrei@ignat.se>
@@ -22,22 +22,22 @@ if typing.TYPE_CHECKING:
     except (ImportError, ValueError):
         from ...klipper.klippy import configfile, gcode
         from ...klipper.klippy import klippy
-    from . import ktc_toolchanger, ktc_tool, ktc_persisting, ktc, ktc_heater
+    from . import kmb_toolchanger, kmb_tool, kmb_persisting, kmb, kmb_heater
 
 LINE_SEPARATOR = "\n--------------------------------------------------------\n"
 SECTION_SEPARATOR = (
     "\n========================================================\n"
 )
 
-class KtcLog:
-    """Main Logging and statistics Class for KTC (Klipper Tool Changer)"""
+class KambiumLog:
+    """Main Logging and statistics Class for Kambium"""
 
     ####################################
     # INITIALIZATION METHODS         #
     ####################################
     def __init__(self, config: 'configfile.ConfigWrapper'):
         """
-        Initialize the KtcLog object.
+        Initialize the KambiumLog object.
 
         Parameters:
         - config: The configuration object.
@@ -64,33 +64,33 @@ class KtcLog:
             minval=-1, maxval=4)
 
         # Initialize Logger variable
-        self._ktc_logger = None
+        self._kmb_logger = None
 
         # Setup background file based logging before logging any messages
         if self.logfile_level >= 0:
             logfile_path = self.printer.start_args["log_file"]
             dirname = os.path.dirname(logfile_path)
             if dirname is None:
-                ktc_log = os.path.expanduser("~/ktc.log")
+                kmb_log = os.path.expanduser("~/kmb.log")
             else:
-                ktc_log = dirname + "/ktc.log"
-            self.queue_listener = KtcQueueListener(ktc_log)
+                kmb_log = dirname + "/kmb.log"
+            self.queue_listener = KambiumQueueListener(kmb_log)
             self.queue_listener.setFormatter(
-                KtcMultiLineFormatter("%(asctime)s %(message)s", datefmt="%I:%M:%S")
+                KambiumMultiLineFormatter("%(asctime)s %(message)s", datefmt="%I:%M:%S")
             )
-            queue_handler = KtcQueueHandler(self.queue_listener.bg_queue)
-            self._ktc_logger = logging.getLogger("ktc")
-            self._ktc_logger.setLevel(logging.INFO)
-            self._ktc_logger.addHandler(queue_handler)
+            queue_handler = KambiumQueueHandler(self.queue_listener.bg_queue)
+            self._kmb_logger = logging.getLogger("kmb")
+            self._kmb_logger.setLevel(logging.INFO)
+            self._kmb_logger.addHandler(queue_handler)
 
         self._rollover_logfile_at_startup = typing.cast(bool, config.getboolean(
             "rollover_logfile_at_startup", default=False))
         if self._rollover_logfile_at_startup and self.logfile_level:
             self.queue_listener.doRollover()
-            self.debug("Forced rollover of KTC log file done.")
+            self.debug("Forced rollover of Kambium log file done.")
 
         # Statistics variables
-        self._ktc = None
+        self._kambium = None
         self.changer_stats: typing.Dict[str, ChangerStatisticsClass] = {}
         self.tool_stats: typing.Dict[str, ToolStatisticsClass] = {}
         self.print_changer_stats: typing.Dict[str, ChangerStatisticsClass] = {}
@@ -98,23 +98,23 @@ class KtcLog:
 
     def _handle_connect(self):
         '''Handle the connect event. This is called when the printer connects to Klipper.'''
-        self._ktc = typing.cast('ktc.Ktc', self.printer.lookup_object("ktc"))
+        self._kambium = typing.cast('kmb.Kambium', self.printer.lookup_object("kmb"))
 
         # Load the persistent variables object here to avoid circular dependencies
-        self._ktc_persistent = typing.cast(      # pylint: disable=attribute-defined-outside-init
-            'ktc_persisting.KtcPersisting', self.printer.lookup_object( "ktc_persisting"))
+        self._kambium_persistent = typing.cast(      # pylint: disable=attribute-defined-outside-init
+            'kmb_persisting.KambiumPersisting', self.printer.lookup_object( "kmb_persisting"))
 
         # Register G-code commands
         handlers = [
-            "KTC_LOG_TRACE",
-            "KTC_LOG_DEBUG",
-            "KTC_LOG_INFO",
-            "KTC_LOG_ALWAYS",
-            "KTC_SET_LOG_LEVEL",
-            "KTC_STATS_REPORT",
-            "KTC_RESET_STATS",
-            "KTC_RESET_PRINT_STATS",
-            "KTC_PRINT_STATS_REPORT",
+            "KMB_LOG_TRACE",
+            "KMB_LOG_DEBUG",
+            "KMB_LOG_INFO",
+            "KMB_LOG_ALWAYS",
+            "KMB_SET_LOG_LEVEL",
+            "KMB_STATS_REPORT",
+            "KMB_RESET_STATS",
+            "KMB_RESET_PRINT_STATS",
+            "KMB_PRINT_STATS_REPORT",
         ]
         for cmd in handlers:
             func = getattr(self, "cmd_" + cmd)
@@ -129,30 +129,28 @@ class KtcLog:
 
     def _handle_ready(self):
         """Handle the ready event. This is called when the printer is ready to receive commands."""
-        self.always("KTC Log Ready")
+        self.always("Kambium Log Ready")
 
     def _handle_disconnect(self):
         """Handle the disconnect event. This is called when the printer disconnects from Klipper."""
-        self.always("Klipper disconnected! Closing KTC log.")
+        self.always("Klipper disconnected! Closing Kambium log.")
         if self.queue_listener:
             self.queue_listener.stop()
-        if self._ktc_persistent is not None:
-            self._ktc_persistent.disconnect()  # Close the persistent variables file
 
     ####################################
     # LOGGING METHODS                  #
     ####################################
     def always(self, message):
         """Log a message to the console and to the log file if enabled."""
-        if self._ktc_logger:
-            self._ktc_logger.info(message)
+        if self._kmb_logger:
+            self._kmb_logger.info(message)
         self.gcode.respond_info(message)
 
     def info(self, message):
         """Log an info message to the console and to the log file if enabled and 
         log_level is 1 or higher."""
-        if self._ktc_logger and self.logfile_level > 0:
-            self._ktc_logger.info(message)
+        if self._kmb_logger and self.logfile_level > 0:
+            self._kmb_logger.info(message)
         if self.log_level > 0:
             self.gcode.respond_info(message)
 
@@ -160,8 +158,8 @@ class KtcLog:
         """Log a debug message to the console and to the log file if enabled and 
         log_level is 2 or higher."""
         message = "- DEBUG: %s" % message
-        if self._ktc_logger and self.logfile_level > 1:
-            self._ktc_logger.info(message)
+        if self._kmb_logger and self.logfile_level > 1:
+            self._kmb_logger.info(message)
         if self.log_level > 1:
             self.gcode.respond_info(message)
 
@@ -169,8 +167,8 @@ class KtcLog:
         """Log a trace message to the console and to the log file if enabled and 
         log_level is 3 or higher."""
         message = "- - TRACE: %s" % message
-        if self._ktc_logger and self.logfile_level > 2:
-            self._ktc_logger.info(message)
+        if self._kmb_logger and self.logfile_level > 2:
+            self._kmb_logger.info(message)
         if self.log_level > 2:
             self.gcode.respond_info(message)
 
@@ -182,25 +180,25 @@ class KtcLog:
         self.trace("Loading persisted state.")
 
         # Load general statistics
-        loaded_stats: typing.Dict = self._ktc_persistent.content.get("Statistics", {})
+        loaded_stats: typing.Dict = self._kambium_persistent.content.get("Statistics", {})
         if loaded_stats == {}:
             self.debug("Did not find any saved statistics. Initialized empty.")
 
         self.changer_stats = self._get_persisted_items(
-            "Statistics", "ktc_toolchanger", ChangerStatisticsClass
+            "Statistics", "kmb_toolchanger", ChangerStatisticsClass
         )
         self.tool_stats = self._get_persisted_items(
-            "Statistics", "ktc_tool", ToolStatisticsClass
+            "Statistics", "kmb_tool", ToolStatisticsClass
         )
 
     def _get_persisted_items(
         self, section: str, module_name: str, stat_type : type[typing.Any]
     ):
         """Load the persisted state from the file for a given section and item type
-        For example, load all persisted ktc_toolchanger stats from the Statistics section.
+        For example, load all persisted kmb_toolchanger stats from the Statistics section.
         Return a dict with the loaded items."""
 
-        loaded_stats: dict = self._ktc_persistent.content.get(section, {})
+        loaded_stats: dict = self._kambium_persistent.content.get(section, {})
         if loaded_stats == {}:
             self.debug("Did not find a saved %s section. Initialized empty." % section)
 
@@ -240,9 +238,9 @@ class KtcLog:
         """Save all the statistics to the file"""
         try:
             self._set_persisted_items(
-                "Statistics", "ktc_toolchanger", self.changer_stats
+                "Statistics", "kmb_toolchanger", self.changer_stats
             )
-            self._set_persisted_items("Statistics", "ktc_tool", self.tool_stats)
+            self._set_persisted_items("Statistics", "kmb_tool", self.tool_stats)
         except Exception as e:
             self.debug(
                 "Unexpected error whiles saving variables in _persist_statistics: %s"
@@ -272,7 +270,7 @@ class KtcLog:
                 }
 
                 # Save the tool statistics to file
-                self._ktc_persistent.save_variable(
+                self._kambium_persistent.save_variable(
                     module_name + "_" + item_name, str(item_dict), section=section
                 )
         except Exception as e:
@@ -286,14 +284,14 @@ class KtcLog:
     ####################################
     def _reset_statistics(self):
         """Reset all the statistics to 0"""
-        self.always("Reseting KTC statistics.")
+        self.always("Reseting Kambium statistics.")
 
         self.changer_stats = {}
-        for changer in self.printer.lookup_objects("ktc_toolchanger"):
+        for changer in self.printer.lookup_objects("kmb_toolchanger"):
             self.changer_stats[str(changer[0]).split(" ", 1)[1]] = ChangerStatisticsClass()
 
         self.tool_stats = {}
-        for tool in self.printer.lookup_objects("ktc_tool"):
+        for tool in self.printer.lookup_objects("kmb_tool"):
             self.tool_stats[str(tool[0]).split(" ", 1)[1]] = ToolStatisticsClass()
 
     def _reset_print_statistics(self):
@@ -315,9 +313,9 @@ class KtcLog:
         msg = ""
         temp_msg = ""
         if not since_print_start:
-            msg_header = "KTC Total Statistics:"
+            msg_header = "Kambium Total Statistics:"
         else:
-            msg_header = "KTC Statistics since start of print:\n"
+            msg_header = "Kambium Statistics since start of print:\n"
 
         ##############################  Total
         # This will add the total stats for all changers as a sum and then print them
@@ -387,14 +385,14 @@ class KtcLog:
         # 264 selects completed(100.0%) in 1:00:00, avg. 13.2s.
         if tool_stats_sum.selects_started > 0:
             result += "\n%s selects completed(%.1f%%) in %s. Avg. %s." % (
-                KtcLog.bignumber_to_human_string(tool_stats_sum.selects_completed),
+                KambiumLog.bignumber_to_human_string(tool_stats_sum.selects_completed),
                 (
                     tool_stats_sum.selects_completed
                     / tool_stats_sum.selects_started
                     * 100
                 ),
-                KtcLog.seconds_to_human_string(tool_stats_sum.time_spent_selecting),
-                KtcLog.seconds_to_human_string(
+                KambiumLog.seconds_to_human_string(tool_stats_sum.time_spent_selecting),
+                KambiumLog.seconds_to_human_string(
                     safe_division(
                         tool_stats_sum.time_spent_selecting,
                         tool_stats_sum.selects_completed,
@@ -406,7 +404,7 @@ class KtcLog:
         # 264 deselects completed(100.0%) in 1:00:00, avg. 13.2s.
         if tool_stats_sum.deselects_started > 0:
             result += "\n%s deselects completed(%.1f%%)" % (
-                KtcLog.bignumber_to_human_string(tool_stats_sum.deselects_completed),
+                KambiumLog.bignumber_to_human_string(tool_stats_sum.deselects_completed),
                 (
                     tool_stats_sum.deselects_completed
                     / tool_stats_sum.deselects_started
@@ -414,10 +412,10 @@ class KtcLog:
                 ),
             )
             result += " in %s." % (
-                KtcLog.seconds_to_human_string(tool_stats_sum.time_spent_deselecting)
+                KambiumLog.seconds_to_human_string(tool_stats_sum.time_spent_deselecting)
             )
             result += " Avg. %s." % (
-                KtcLog.seconds_to_human_string(
+                KambiumLog.seconds_to_human_string(
                     safe_division(
                         tool_stats_sum.time_spent_deselecting,
                         tool_stats_sum.deselects_completed,
@@ -431,7 +429,7 @@ class KtcLog:
         changer_stats = ChangerStatisticsClass()
         if changer_name is None or changer_name == "":
             # Add up all the stats for all changers
-            for item in self.printer.lookup_objects("ktc_toolchanger"):
+            for item in self.printer.lookup_objects("kmb_toolchanger"):
                 item_name = str(item[0]).split(" ", 1)[1]
                 # Check if we display the stats for the start of the print or the total stats
                 if not since_print_start:
@@ -453,7 +451,7 @@ class KtcLog:
 
         # When there are engages, print them
         if changer_stats.engages > 0:
-            result += "\n%s engages " % KtcLog.bignumber_to_human_string(changer_stats.engages)
+            result += "\n%s engages " % KambiumLog.bignumber_to_human_string(changer_stats.engages)
 
         # Middle of the sentence logic.
         if changer_stats.engages > 0 and changer_stats.disengages > 0:
@@ -483,11 +481,11 @@ class KtcLog:
         if changer_name is None or changer_name == "":
             # Get all tools for all changers
             tools_to_sum = typing.cast(
-                'ktc.Ktc',self.printer.lookup_object("ktc")).all_tools.items()
+                'kmb.Kambium',self.printer.lookup_object("kmb")).all_tools.items()
         else:
             # Get all tools for the specified changer
-            tools_to_sum = typing.cast('ktc_toolchanger.KtcToolchanger', self.printer.lookup_object(
-                "ktc_toolchanger " + changer_name
+            tools_to_sum = typing.cast('kmb_toolchanger.KambiumToolchanger', self.printer.lookup_object(
+                "kmb_toolchanger " + changer_name
             )).tools.items()
 
         for tool_name, _ in tools_to_sum:
@@ -513,17 +511,17 @@ class KtcLog:
         ##############################  Selected time
         # Selected 1:00:00.
         if t.time_selected > 0:
-            result += "Selected %s." % KtcLog.seconds_to_human_string(t.time_selected)
+            result += "Selected %s." % KambiumLog.seconds_to_human_string(t.time_selected)
         ##############################  Selects
         # 264 selects completed(100.0%) in 1:00:00, avg. 13.2s.
         if t.selects_started > 0 or not since_print_start:
             result += "\n%s selects completed(%.1f%%)" % (
-                KtcLog.bignumber_to_human_string(t.selects_completed),
+                KambiumLog.bignumber_to_human_string(t.selects_completed),
                 (safe_division(t.selects_completed, t.selects_started) * 100),
             )
-            result += " in %s." % (KtcLog.seconds_to_human_string(t.time_spent_selecting))
+            result += " in %s." % (KambiumLog.seconds_to_human_string(t.time_spent_selecting))
             result += " Avg. %s." % (
-                KtcLog.seconds_to_human_string(
+                KambiumLog.seconds_to_human_string(
                     safe_division(t.time_spent_selecting, t.selects_completed)
                 )
             )
@@ -532,12 +530,12 @@ class KtcLog:
         # 264 deselects completed(100.0%) in 1:00:00, avg. 13.2s.
         if t.deselects_started > 0:
             result += "\n%s deselects completed(%.1f%%)" % (
-                KtcLog.bignumber_to_human_string(t.deselects_completed),
+                KambiumLog.bignumber_to_human_string(t.deselects_completed),
                 (safe_division(t.deselects_completed, t.deselects_started) * 100),
             )
-            result += " in %s." % (KtcLog.seconds_to_human_string(t.time_spent_deselecting))
+            result += " in %s." % (KambiumLog.seconds_to_human_string(t.time_spent_deselecting))
             result += " Avg. %s." % (
-                KtcLog.seconds_to_human_string(
+                KambiumLog.seconds_to_human_string(
                     safe_division(t.time_spent_deselecting, t.deselects_completed)
                 )
             )
@@ -546,12 +544,12 @@ class KtcLog:
         # 1:00:00 with heater active and 1:00:00 with heater in standby.
         if t.time_heater_active > 0 or t.time_heater_standby > 0:
             result += "\n%s with heater active" % (
-                KtcLog.seconds_to_human_string(t.time_heater_active)
+                KambiumLog.seconds_to_human_string(t.time_heater_active)
             )
 
             if t.time_heater_standby > 0:
                 result += "and %s with heater in standby" % (
-                    KtcLog.seconds_to_human_string(t.time_heater_standby)
+                    KambiumLog.seconds_to_human_string(t.time_heater_standby)
                 )
             result += "."
 
@@ -560,11 +558,11 @@ class KtcLog:
         return result
 
     ### STATISTICS INCREMENTING CHANGER METHODS
-    def track_changer_engage(self, changer: 'ktc_toolchanger.KtcToolchanger'):
+    def track_changer_engage(self, changer: 'kmb_toolchanger.KambiumToolchanger'):
         self.changer_stats[changer.name].engages += 1
         self._persist_statistics()
 
-    def track_changer_disengage(self, changer: 'ktc_toolchanger.KtcToolchanger'):
+    def track_changer_disengage(self, changer: 'kmb_toolchanger.KambiumToolchanger'):
         self.changer_stats[changer.name].disengages += 1
         self._persist_statistics()
 
@@ -572,29 +570,29 @@ class KtcLog:
     # Having all here makes it easier to change how the statistics are tracked
     # at a later time. It also makes it easy to search for all places where
     # statistics are tracked for debugging.
-    def track_tool_selecting_start(self, tool: 'ktc_tool.KtcTool'):
+    def track_tool_selecting_start(self, tool: 'kmb_tool.KambiumTool'):
         self.tool_stats[tool.name].start_time_spent_selecting = int(time.time())
         self.tool_stats[tool.name].selects_started += 1
 
-    def track_tool_selecting_end(self, tool: 'ktc_tool.KtcTool'):
+    def track_tool_selecting_end(self, tool: 'kmb_tool.KambiumTool'):
         self._increase_tool_time_diff(tool, "time_spent_selecting")
         self.tool_stats[tool.name].selects_completed += 1
         self._persist_statistics()
 
-    def track_tool_deselecting_start(self, tool: 'ktc_tool.KtcTool'):
+    def track_tool_deselecting_start(self, tool: 'kmb_tool.KambiumTool'):
         self.tool_stats[tool.name].start_time_spent_deselecting = int(time.time())
         self.tool_stats[tool.name].deselects_started += 1
 
-    def track_tool_deselecting_end(self, tool: 'ktc_tool.KtcTool'):
+    def track_tool_deselecting_end(self, tool: 'kmb_tool.KambiumTool'):
         self._increase_tool_time_diff(tool, "time_spent_deselecting")
         self.tool_stats[tool.name].deselects_completed += 1
         self._persist_statistics()
 
-    def track_tool_selected_start(self, tool: 'ktc_tool.KtcTool'):
+    def track_tool_selected_start(self, tool: 'kmb_tool.KambiumTool'):
         self.tool_stats[tool.name].start_time_selected = int(time.time())
         self.tool_stats[tool.name].selects_completed += 1
 
-    def track_tool_selected_end(self, tool: 'ktc_tool.KtcTool'):
+    def track_tool_selected_end(self, tool: 'kmb_tool.KambiumTool'):
         self._increase_tool_time_diff(tool, "time_selected")
         self._persist_statistics()
 
@@ -610,17 +608,17 @@ class KtcLog:
     # Active end and Standby end is also tracked when the extruder state changes to OFF
     # and will set the active end and standby end for any tool having any of the same
     # heaters and being in off or standby and having running statistics timers.
-    def track_heater_active_start(self, tool: 'ktc_tool.KtcTool'):
+    def track_heater_active_start(self, tool: 'kmb_tool.KambiumTool'):
         self.tool_stats[tool.name].start_time_heater_active = int(time.time())
         self.track_heater_active_end_for_other_tools(tool)
         self.debug(
             f"track_heater_active_start: Tool: {tool.name}")
 
-    def track_heater_active_end_for_tools_having_heater(self, heater: 'ktc_heater.KtcHeater'):
-        if self._ktc is None:
+    def track_heater_active_end_for_tools_having_heater(self, heater: 'kmb_heater.KambiumHeater'):
+        if self._kambium is None:
             return
-        for tool in self._ktc.all_tools.values():
-            if tool not in self._ktc.INVALID_TOOLS:
+        for tool in self._kambium.all_tools.values():
+            if tool not in self._kambium.INVALID_TOOLS:
                 # self.debug(
                 #     "track_heater_active_end_for_tools_having_heater: "
                 #     + f"Heater: {heater.name}: Tool: {tool.name} .start_time_heater_active: "
@@ -638,12 +636,12 @@ class KtcLog:
                             + f"Heater: {heater.name}: Active end called for tool: {tool.name}")
                         self.track_heater_active_end(tool)
 
-    def track_heater_active_end_for_other_tools(self, tool_still_active: 'ktc_tool.KtcTool'):
+    def track_heater_active_end_for_other_tools(self, tool_still_active: 'kmb_tool.KambiumTool'):
         '''Called when a tool changes state to active. 
         Will call active end for all other tools having any of the same heaters and
         having running active timers.'''
-        invalid_tools = (tool_still_active, self._ktc.TOOL_NONE, self._ktc.TOOL_UNKNOWN, None)
-        for tool in tool_still_active._ktc.all_tools.values():  # pylint: disable=protected-access
+        invalid_tools = (tool_still_active, self._kambium.TOOL_NONE, self._kambium.TOOL_UNKNOWN, None)
+        for tool in tool_still_active._kambium.all_tools.values():  # pylint: disable=protected-access
             if tool not in invalid_tools:
                 if self.tool_stats[tool.name].start_time_heater_active:
                     for heater_name in tool.extruder.heater_names():
@@ -655,12 +653,12 @@ class KtcLog:
                             self.track_heater_active_end(tool)
 
     def track_heater_standby_start_for_standby_tools_having_heater(
-        self, heater: 'ktc_heater.KtcHeater'):
+        self, heater: 'kmb_heater.KambiumHeater'):
         '''Called by the HeaterTimer when the heater is set to standby.'''
-        if self._ktc is None:
+        if self._kambium is None:
             return
-        for tool in self._ktc.all_tools.values():
-            if tool not in self._ktc.INVALID_TOOLS:
+        for tool in self._kambium.all_tools.values():
+            if tool not in self._kambium.INVALID_TOOLS:
                 # self.debug(
                 #     "track_heater_standby_start_for_standby_tools_having_heater: "
                 #     + f"Tool: {tool.name} .extruder.state: {tool.extruder.state}")
@@ -679,12 +677,12 @@ class KtcLog:
                         #     "track_heater_standby_start_for_standby_tools_having_heater: "
                         #     + f"Tool: {tool.name}: Standby start called for tool: {tool.name}")
 
-    def track_heater_end_for_tools_having_heater(self, heater: 'ktc_heater.KtcHeater'):
+    def track_heater_end_for_tools_having_heater(self, heater: 'kmb_heater.KambiumHeater'):
         '''Called by the HeaterTimer when the heater is set to off.'''
-        if self._ktc is None:
+        if self._kambium is None:
             return
-        for tool in self._ktc.all_tools.values():
-            if tool not in self._ktc.INVALID_TOOLS:
+        for tool in self._kambium.all_tools.values():
+            if tool not in self._kambium.INVALID_TOOLS:
                 if self.tool_stats[tool.name].start_time_heater_standby:
                     if heater.name in tool.extruder.heater_names():
                         if self.tool_stats[tool.name].start_time_heater_standby:
@@ -701,24 +699,24 @@ class KtcLog:
                                 + f"Heater: {heater.name}: Active end called for tool: {tool.name}")
                             self.track_heater_active_end(tool)
 
-    def track_heater_active_end(self, tool: 'ktc_tool.KtcTool'):
+    def track_heater_active_end(self, tool: 'kmb_tool.KambiumTool'):
         self.debug(
             f"track_heater_active_end: Tool: {tool.name}")
         self._increase_tool_time_diff(tool, "time_heater_active")
         self._persist_statistics()
 
-    def track_heater_standby_start(self, tool: 'ktc_tool.KtcTool'):
+    def track_heater_standby_start(self, tool: 'kmb_tool.KambiumTool'):
         self.debug(
             f"track_heater_standby_start: Tool: {tool.name}")
         self.tool_stats[tool.name].start_time_heater_standby = int(time.time())
 
-    def track_heater_standby_end(self, tool: 'ktc_tool.KtcTool'):
+    def track_heater_standby_end(self, tool: 'kmb_tool.KambiumTool'):
         self.debug(
             f"track_heater_standby_end: Tool: {tool.name}")
         self._increase_tool_time_diff(tool, "time_heater_standby")
         self._persist_statistics()
 
-    def _increase_tool_time_diff(self, tool: 'ktc_tool.KtcTool', final_time_key: str):
+    def _increase_tool_time_diff(self, tool: 'kmb_tool.KambiumTool', final_time_key: str):
         """Increase the time difference for a tools statistics."""
         try:
             start_time = getattr(
@@ -736,7 +734,7 @@ class KtcLog:
             setattr(self.tool_stats[tool.name], "start_" + final_time_key, 0)
         except Exception as e:
             # Handle any exceptions that occur during the process
-            self.always(f"An error occurred in KTC_Log._increase_tool_time_diff(): {e}")
+            self.always(f"An error occurred in KambiumLog._increase_tool_time_diff(): {e}")
 
     ####################################
     # STATIC METHODS: data to string   #
@@ -779,8 +777,8 @@ class KtcLog:
     ####################################
 
     ### LOGGING AND STATISTICS METHODS GCODE
-    cmd_KTC_RESET_STATS_help = "Reset the KTC statistics"
-    def cmd_KTC_RESET_STATS(self, gcmd):
+    cmd_KMB_RESET_STATS_help = "Reset the Kambium statistics"
+    def cmd_KMB_RESET_STATS(self, gcmd):
         param = gcmd.get("SURE", "no")
         if param.lower() == "yes":
             self._reset_statistics()
@@ -789,51 +787,51 @@ class KtcLog:
             self._dump_statistics()
             self.always("Statistics RESET.")
         else:
-            message = "Are you sure you want to reset KTC statistics?\n"
+            message = "Are you sure you want to reset Kambium statistics?\n"
             message += "If so, run with parameter SURE=YES:\n"
-            message += "KTC_RESET_STATS SURE=YES"
+            message += "KMB_RESET_STATS SURE=YES"
             self.gcode.respond_info(message)
 
-    cmd_KTC_STATS_REPORT_help = "Dump the KTC statistics"
-    def cmd_KTC_STATS_REPORT(self, gcmd): # pylint: disable=unused-argument
+    cmd_KMB_STATS_REPORT_help = "Dump the Kambium statistics"
+    def cmd_KMB_STATS_REPORT(self, gcmd): # pylint: disable=unused-argument
         self._dump_statistics()
 
-    cmd_KTC_RESET_PRINT_STATS_help = (
-        "Run at start of a print to initialize the KTC print statistics"
+    cmd_KMB_RESET_PRINT_STATS_help = (
+        "Run at start of a print to initialize the Kambium print statistics"
     )
-    def cmd_KTC_RESET_PRINT_STATS(self, gcmd):   # pylint: disable=unused-argument
+    def cmd_KMB_RESET_PRINT_STATS(self, gcmd):   # pylint: disable=unused-argument
         self._reset_print_statistics()
 
-    cmd_KTC_PRINT_STATS_REPORT_help = (
+    cmd_KMB_PRINT_STATS_REPORT_help = (
         "Run at end of a print to list statistics since last print reset."
     )
-    def cmd_KTC_PRINT_STATS_REPORT(self, gcmd):   # pylint: disable=unused-argument
+    def cmd_KMB_PRINT_STATS_REPORT(self, gcmd):   # pylint: disable=unused-argument
         self._dump_statistics(since_print_start=True)
 
-    cmd_KTC_SET_LOG_LEVEL_help = "Set the log level for the KTC"
-    def cmd_KTC_SET_LOG_LEVEL(self, gcmd):
+    cmd_KMB_SET_LOG_LEVEL_help = "Set the log level for the Kambium"
+    def cmd_KMB_SET_LOG_LEVEL(self, gcmd):
         self.log_level = gcmd.get_int("LEVEL", self.log_level, minval=0, maxval=4)
         self.logfile_level = gcmd.get_int(
             "LOGFILE", self.logfile_level, minval=-1, maxval=4
         )
 
-    cmd_KTC_LOG_ALWAYS_help = "Log allways MSG"
-    def cmd_KTC_LOG_ALWAYS(self, gcmd):
+    cmd_KMB_LOG_ALWAYS_help = "Log allways MSG"
+    def cmd_KMB_LOG_ALWAYS(self, gcmd):
         msg = gcmd.get("MSG")
         self.always(msg)
 
-    cmd_KTC_LOG_INFO_help = "Log info MSG"
-    def cmd_KTC_LOG_INFO(self, gcmd):
+    cmd_KMB_LOG_INFO_help = "Log info MSG"
+    def cmd_KMB_LOG_INFO(self, gcmd):
         msg = gcmd.get("MSG")
         self.info(msg)
 
-    cmd_KTC_LOG_DEBUG_help = "Log debug MSG"
-    def cmd_KTC_LOG_DEBUG(self, gcmd):
+    cmd_KMB_LOG_DEBUG_help = "Log debug MSG"
+    def cmd_KMB_LOG_DEBUG(self, gcmd):
         msg = gcmd.get("MSG")
         self.debug(msg)
 
-    cmd_KTC_LOG_TRACE_help = "Log trace MSG"
-    def cmd_KTC_LOG_TRACE(self, gcmd):
+    cmd_KMB_LOG_TRACE_help = "Log trace MSG"
+    def cmd_KMB_LOG_TRACE(self, gcmd):
         msg = gcmd.get("MSG")
         self.trace(msg)
 
@@ -842,7 +840,7 @@ class KtcLog:
 # LOGGING Que Handling             #
 ####################################
 # Forward all messages through a queue (polled by background thread)
-class KtcQueueHandler(logging.Handler):
+class KambiumQueueHandler(logging.Handler):
     def __init__(self, myqueue):
         logging.Handler.__init__(self)
         self.queue = myqueue
@@ -859,7 +857,7 @@ class KtcQueueHandler(logging.Handler):
 
 
 # Poll log queue on background thread and log each message to logfile
-class KtcQueueListener(logging.handlers.TimedRotatingFileHandler):
+class KambiumQueueListener(logging.handlers.TimedRotatingFileHandler):
     def __init__(self, filename):
         logging.handlers.TimedRotatingFileHandler.__init__(
             self, filename, when="midnight", backupCount=5
@@ -932,11 +930,11 @@ class ToolStatisticsClass(StatisticsBaseClass):
 ####################################
 # MultiLineFormater                #
 ####################################
-# Class to improve formatting of multi-line KTC messages
-class KtcMultiLineFormatter(logging.Formatter):
+# Class to improve formatting of multi-line Kambium messages
+class KambiumMultiLineFormatter(logging.Formatter):
     def format(self, record):
         indent = " " * 9
-        lines = super(KtcMultiLineFormatter, self).format(record)
+        lines = super(KambiumMultiLineFormatter, self).format(record)
         return lines.replace("\n", "\n" + indent)
 
 ####################################
@@ -965,4 +963,4 @@ def safe_division(dividend, divisor):
 
 ####################################
 def load_config(config):
-    return KtcLog(config)
+    return KambiumLog(config)

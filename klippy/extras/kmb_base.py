@@ -1,7 +1,7 @@
-# KTC - Klipper Tool Changer code (v.2)
-# Base classes and types for KTC to inherit from.
-# This file is part of the KTC extension for the Klipper firmware.
-# This should not import any other KTC module but can be imported by any KTC module.
+# Kambium - Tool Changer for Klipper
+# Base classes and types for Kambium to inherit from.
+# This file is part of the Kambium extension for the Klipper firmware.
+# This should not import any other Kambium module but can be imported by any Kambium module.
 #
 # Copyright (C) 2024 Andrei Ignat <andrei@ignat.se>
 # Copyright (C) 2026 Asher Edwards <asher@fiatnovum.com>
@@ -12,8 +12,8 @@ from __future__ import annotations
 import ast, typing, re
 import cProfile, pstats, io
 from enum import IntEnum, Enum
-from .ktc_heater import (   # pylint: disable=relative-beyond-top-level
-    KtcToolExtruder,
+from .kmb_heater import (   # pylint: disable=relative-beyond-top-level
+    KambiumToolExtruder,
     DEFAULT_HEATER_ACTIVE_TO_STANDBY_DELAY,
     DEFAULT_HEATER_STANDBY_TO_POWERDOWN_DELAY,
 )
@@ -27,7 +27,7 @@ if typing.TYPE_CHECKING:
     except (ImportError, ValueError):
         from ...klipper.klippy import configfile, gcode, klippy
         from ...klipper.klippy.extras import gcode_macro as klippy_gcode_macro
-    from . import ktc_log, ktc_toolchanger, ktc_tool, ktc, ktc_persisting, ktc_safety
+    from . import kmb_log, kmb_toolchanger, kmb_tool, kmb, kmb_persisting, kmb_safety
 
 # Value of Unknown and None tools.
 TOOL_NUMBERLESS_N = -3
@@ -63,7 +63,22 @@ PARAMS_TO_INHERIT = {"_engage_gcode": "",
                      "_on_tool_dismount_gcode": "",
                      }
 
-class KtcConfigurableEnum(Enum):
+# Inheritable parameters that hold G-code templates to compile and cache.
+GCODE_TEMPLATE_PARAMS = (
+    "_engage_gcode",
+    "_disengage_gcode",
+    "_init_gcode",
+    "_tool_select_gcode",
+    "_tool_deselect_gcode",
+    "_on_tool_drop_gcode",
+    "_on_reboot_tool_attached_gcode",
+    "_on_tool_change_error_gcode",
+    "_on_set_active_tool_gcode",
+    "_on_tool_mount_gcode",
+    "_on_tool_dismount_gcode",
+)
+
+class KambiumConfigurableEnum(Enum):
     @classmethod
     def get_value_from_configuration(cls, config: 'configfile.ConfigWrapper', value_name: str,
                                      default_name: typing.Optional[str] = None):
@@ -84,8 +99,8 @@ class KtcConfigurableEnum(Enum):
     def __str__(self):
         return f"'{self.name}'"
 
-class KtcBaseClass:
-    """Base class for KTC. Contains common methods and properties."""
+class KambiumBaseClass:
+    """Base class for Kambium. Contains common methods and properties."""
     def __init__(self, config: "configfile.ConfigWrapper"): # type: ignore
         self.config = typing.cast('configfile.ConfigWrapper', config)
         self.name: str = ""
@@ -102,6 +117,9 @@ class KtcBaseClass:
         self.force_deselect_when_parent_deselects: bool = None  # type: ignore
         self.parent_must_be_selected_on_deselect: bool = None  # type: ignore
 
+        self.gcode_macro: typing.Optional['klippy_gcode_macro.PrinterGCodeMacro'] = None
+        self._gcode_templates: dict[str, typing.Any] = {}
+
         # If this is a empty object then don't load the config.
         if config is None:
             return
@@ -115,8 +133,8 @@ class KtcBaseClass:
         self.printer : 'klippy.Printer' = config.get_printer()
         self.reactor: 'klippy.reactor.Reactor' = self.printer.get_reactor()
         self.gcode = typing.cast('gcode.GCodeDispatch', self.printer.lookup_object("gcode"))
-        self.log: 'ktc_log.KtcLog' = None # type: ignore # We are loading it later.
-        self._ktc: 'ktc.Ktc' = None # type: ignore # We are loading it later.
+        self.log: 'kmb_log.KambiumLog' = None # type: ignore # We are loading it later.
+        self._kambium: 'kmb.Kambium' = None # type: ignore # We are loading it later.
 
         self._state = self.StateType.NOT_CONFIGURED
         self.offset: list[float, float, float] = [0.0, 0.0, 0.0]
@@ -125,7 +143,7 @@ class KtcBaseClass:
         # Get inheritable parameters from the config.
         # Empty strings are NOT overwritten by the parent object in configure_inherited_params.
         # Must be set to None as standard.
-        # Initalized to default values in KTC as topmost parent.
+        # Initalized to default values in Kambium as topmost parent.
         self._engage_gcode = config.get("engage_gcode", None)  # type: ignore
         self._disengage_gcode = config.get("disengage_gcode", None)  # type: ignore
         self._init_gcode = config.get("init_gcode", None)  # type: ignore
@@ -212,9 +230,9 @@ class KtcBaseClass:
                 init = init.strip().lower()
                 if 'offset' in init:
                     try:
-                        if init == "init_global_offset" and self.__class__.__name__ != "Ktc":
+                        if init == "init_global_offset" and self.__class__.__name__ != "Kambium":
                             raise ValueError(
-                                "init_global_offset is only valid for the topmost KTC object.")
+                                "init_global_offset is only valid for the topmost Kambium object.")
                         elif init != "init_global_offset" and init != "init_offset":
                             raise ValueError(
                                 f"Invalid initializing option name {init} "
@@ -231,9 +249,9 @@ class KtcBaseClass:
     def configure_inherited_params(self):
         '''Load inherited parameters from instances that this instance inherits from.
         This is called after all instances are loaded.'''
-        # Ref. to the ktc_persisting object. Loaded by ktc_log.
-        self._ktc_persistent: 'ktc_persisting.KtcPersisting' = (  # type: ignore # pylint: disable=attribute-defined-outside-init
-            self.printer.lookup_object("ktc_persisting")
+        # Ref. to the kmb_persisting object. Loaded by kmb_log.
+        self._kambium_persistent: 'kmb_persisting.KambiumPersisting' = (  # type: ignore # pylint: disable=attribute-defined-outside-init
+            self.printer.lookup_object("kmb_persisting")
         )
 
         # Check if any initiating values are set.
@@ -252,13 +270,13 @@ class KtcBaseClass:
         elif self.state == self.StateType.CONFIGURING:
             raise ValueError("Can't configure inherited parameters while already configuring "
                              + self.config.get_name())
-        # Ref. to ktc objects.
-        self._ktc = typing.cast('ktc.Ktc', self.printer.lookup_object("ktc"))
-        self.log = typing.cast('ktc_log.KtcLog', self.printer.lookup_object(
-            "ktc_log"))  # Load the log object.
+        # Ref. to kambium objects.
+        self._kambium = typing.cast('kmb.Kambium', self.printer.lookup_object("kmb"))
+        self.log = typing.cast('kmb_log.KambiumLog', self.printer.lookup_object(
+            "kmb_log"))  # Load the log object.
 
         if self.debug_init_profile is not None:
-            self.log.trace("KTC startup profile: " + str(self.debug_init_profile))
+            self.log.trace("Kambium startup profile: " + str(self.debug_init_profile))
 
         self.state = self.StateType.CONFIGURING
 
@@ -268,13 +286,13 @@ class KtcBaseClass:
             self.offset = [0.0, 0.0, 0.0]
 
         #  Set the parent object
-        if isinstance(self, KtcBaseToolClass):
+        if isinstance(self, KambiumBaseToolClass):
             parent = self.toolchanger
-        elif isinstance(self, KtcBaseChangerClass):
+        elif isinstance(self, KambiumBaseChangerClass):
             parent = self.parent_tool
             if parent is None:
-                parent = typing.cast('ktc.Ktc', self.printer.lookup_object("ktc"))
-        elif isinstance(self, KtcBaseClass):
+                parent = typing.cast('kmb.Kambium', self.printer.lookup_object("kmb"))
+        elif isinstance(self, KambiumBaseClass):
             parent = self
         else:
             raise ValueError("Can't configure inherited parameters for object: " + str(type(self)))
@@ -288,10 +306,83 @@ class KtcBaseClass:
                 if v not in self.params:
                     self.params[v] = parent.params[v]   # type: ignore
         else:
-            # For top ktc object initialize unused parameters.
+            # For top kambium object initialize unused parameters.
             for attr, default_value in PARAMS_TO_INHERIT.items():
                 if getattr(self, attr) is None:
                     setattr(self, attr, default_value)
+
+        self.gcode_macro = typing.cast(
+            'klippy_gcode_macro.PrinterGCodeMacro',
+            self.printer.lookup_object("gcode_macro"),
+        )
+        self._compile_gcode_templates()
+
+    def _compile_gcode_templates(self):
+        """Compile and cache G-code templates for inherited template parameters."""
+        if self.gcode_macro is None:
+            self.gcode_macro = typing.cast(
+                'klippy_gcode_macro.PrinterGCodeMacro',
+                self.printer.lookup_object("gcode_macro"),
+            )
+        self._gcode_templates = {}
+        for attr in GCODE_TEMPLATE_PARAMS:
+            gcode_str = getattr(self, attr, None)
+            if gcode_str and gcode_str.strip():
+                self._gcode_templates[attr] = self.gcode_macro.load_template(
+                    self.config, "", gcode_str
+                )
+
+    def run_gcode_template(
+        self,
+        template_attr: typing.Optional[str] = None,
+        gcode_str: typing.Optional[str] = None,
+        myself: typing.Any = None,
+        toolchanger: typing.Any = None,
+        extra_context: typing.Optional[dict[str, typing.Any]] = None,
+    ) -> bool:
+        """Run a cached G-code template (by attribute name) or an ad-hoc gcode string.
+
+        Returns True if a template was executed, False if empty or blank.
+        """
+        template = None
+        if template_attr is not None:
+            raw = getattr(self, template_attr, None)
+            if not raw or not raw.strip():
+                return False
+            template = self._gcode_templates.get(template_attr)
+            if template is None:
+                if self.gcode_macro is None:
+                    self.gcode_macro = typing.cast(
+                        'klippy_gcode_macro.PrinterGCodeMacro',
+                        self.printer.lookup_object("gcode_macro"),
+                    )
+                template = self.gcode_macro.load_template(self.config, "", raw)
+                self._gcode_templates[template_attr] = template
+        elif gcode_str is not None:
+            if not gcode_str or not gcode_str.strip():
+                return False
+            if self.gcode_macro is None:
+                self.gcode_macro = typing.cast(
+                    'klippy_gcode_macro.PrinterGCodeMacro',
+                    self.printer.lookup_object("gcode_macro"),
+                )
+            template = self.gcode_macro.load_template(self.config, "", gcode_str)
+        else:
+            return False
+
+        context = template.create_template_context()
+        target = myself if myself is not None else self
+        if hasattr(target, "get_status"):
+            context["myself"] = target.get_status()
+        if toolchanger is not None and hasattr(toolchanger, "get_status"):
+            context["toolchanger"] = toolchanger.get_status()
+        if self._kambium is not None and hasattr(self._kambium, "get_status"):
+            context["kmb"] = self._kambium.get_status()
+        context["STATE_TYPE"] = self.StateType
+        if extra_context:
+            context.update(extra_context)
+        template.run_gcode_from_command(context)
+        return True
 
     @staticmethod
     def get_params_dict_from_config(config: 'configfile.ConfigWrapper'):
@@ -337,7 +428,7 @@ class KtcBaseClass:
                 )
         return result
 
-    class StateType(IntEnum, KtcConfigurableEnum):
+    class StateType(IntEnum, KambiumConfigurableEnum):
         """Constants for the status of the toolchanger.
         Using dataclasses to allow for easy traversal of the values."""
         ERROR= -50              # Toolchanger or tool is in error state.
@@ -355,7 +446,7 @@ class KtcBaseClass:
         DESELECTING = 4         # Tool is deselecting.
         ENGAGED = 5             # Tollchanger or tool is engaged.
         SELECTED = 5            # Tool is selected.
-        ACTIVE = 10             # Tool is active as main engaged tool for ktc.
+        ACTIVE = 10             # Tool is active as main engaged tool for kambium.
 
         @classmethod
         def list_valid_values(cls):
@@ -381,29 +472,29 @@ class KtcBaseClass:
         Is initialized inside _handle_connect.
         Use persistent_state_set to set the state.'''
         c = self._get_type_for_persistent_state()
-        v: dict = self._ktc_persistent.content.get("State", {})
+        v: dict = self._kambium_persistent.content.get("State", {})
         return v.get(c, {})
 
     def persistent_state_set(self, key: str, value: typing.Any):
         '''Set the persistent state for the object. Use persistent_state to get the state.'''
         c = self._get_type_for_persistent_state()
 
-        state: dict = self._ktc_persistent.content.get("State", {}).get(c, {})
+        state: dict = self._kambium_persistent.content.get("State", {}).get(c, {})
         state[key] = value
 
-        self._ktc_persistent.save_variable(c, str(state), "State", True)
+        self._kambium_persistent.save_value(c, state, "State", True)
 
     def _get_type_for_persistent_state(self) -> str:
-        if self._ktc_persistent is None:
-            self._ktc_persistent: 'ktc_persisting.KtcPersisting' = (  # type: ignore # pylint: disable=attribute-defined-outside-init
-                self.printer.lookup_object("ktc_persisting")
+        if self._kambium_persistent is None:
+            self._kambium_persistent: 'kmb_persisting.KambiumPersisting' = (  # type: ignore # pylint: disable=attribute-defined-outside-init
+                self.printer.lookup_object("kmb_persisting")
             )
-        if isinstance(self, KtcBaseToolClass):
-            return "ktc_tool_" + self.name.lower()
-        elif isinstance(self, KtcBaseChangerClass):
-            return "ktc_toolchanger_" + self.name.lower()
-        elif isinstance(self, KtcBaseClass):
-            return "ktc"
+        if isinstance(self, KambiumBaseToolClass):
+            return "kmb_tool_" + self.name.lower()
+        elif isinstance(self, KambiumBaseChangerClass):
+            return "kmb_toolchanger_" + self.name.lower()
+        elif isinstance(self, KambiumBaseClass):
+            return "kmb"
         else:
             raise ValueError(f"Can't get persistent state for object: {type(self)}")
 
@@ -449,20 +540,20 @@ class KtcBaseClass:
         self.log.trace(
             f"Performance profile for {method.__name__}:\n" + stats_string[:index])
 
-class KtcBaseChangerClass(KtcBaseClass):
+class KambiumBaseChangerClass(KambiumBaseClass):
     '''Base class for toolchangers. Contains common methods and properties.'''
     def __init__(self, config: 'configfile.ConfigWrapper'):
         super().__init__(config)
         self.name: str = str(config.get_name()).split(" ", 1)[1]
         # The parent tool of the toolchanger if it is not default changer.
-        self.parent_tool: 'ktc_tool.KtcTool' = None # type: ignore
-        # self.selected_tool = KtcConstantsClass.TOOL_NONE
-        self.tools: dict[str, 'ktc_tool.KtcTool'] = {}
+        self.parent_tool: 'kmb_tool.KambiumTool' = None # type: ignore
+        # self.selected_tool = KambiumConstantsClass.TOOL_NONE
+        self.tools: dict[str, 'kmb_tool.KambiumTool'] = {}
         self._engage_gcode_template: klippy_gcode_macro.GCodeMacro = None # type: ignore
         self._disengage_gcode_template: klippy_gcode_macro.GCodeMacro = None # type: ignore
-        self.safety: 'ktc_safety.KtcSafety' = None # type: ignore
+        self.safety: 'kmb_safety.KambiumSafety' = None # type: ignore
 
-class KtcBaseToolClass(KtcBaseClass):
+class KambiumBaseToolClass(KambiumBaseClass):
     '''Base class for tools. Contains common methods and properties.'''
     def __init__(self, config: "configfile.ConfigWrapper",
                  name: str = "", number: int = TOOL_NUMBERLESS_N):
@@ -471,33 +562,33 @@ class KtcBaseToolClass(KtcBaseClass):
         self.name = name        # Override the name in case it is supplied.
         self.number = number
         # Is overridden by the tool object.
-        self._toolchanger: 'ktc_toolchanger.KtcToolchanger' = None   # type: ignore
-        self.toolchanger: 'ktc_toolchanger.KtcToolchanger' = self._toolchanger # type: ignore
-        self.extruder = KtcToolExtruder(self)
-        self.tool_present_sensor: typing.Optional['ktc_safety.KtcSwitchSensor'] = None
-        self.dock_sensor: typing.Optional['ktc_safety.KtcSwitchSensor'] = None
+        self._toolchanger: 'kmb_toolchanger.KambiumToolchanger' = None   # type: ignore
+        self.toolchanger: 'kmb_toolchanger.KambiumToolchanger' = self._toolchanger # type: ignore
+        self.extruder = KambiumToolExtruder(self)
+        self.tool_present_sensor: typing.Optional['kmb_safety.KambiumSwitchSensor'] = None
+        self.dock_sensor: typing.Optional['kmb_safety.KambiumSwitchSensor'] = None
 
-    @KtcBaseClass.state.setter
+    @KambiumBaseClass.state.setter
     def state(self, value):
         '''Set state of the tool. If the tool is selected or active then the toolchanger
         is also set to the same state.'''
-        super(KtcBaseToolClass, type(self)).state.fset(self, value) # type: ignore
+        super(KambiumBaseToolClass, type(self)).state.fset(self, value) # type: ignore
 
-        # TOOL_UNKNOWN and TOOL_NONE has no _ktc object.
-        if self in KtcConstantsClass.INVALID_TOOLS:
+        # TOOL_UNKNOWN and TOOL_NONE has no _kambium object.
+        if self in KambiumConstantsClass.INVALID_TOOLS:
             return
 
-        if self._ktc.propagate_state:
+        if self._kambium.propagate_state:
             self.toolchanger.state = value
 
-        if self.state == self.StateType.SELECTED and self._ktc.propagate_state:
+        if self.state == self.StateType.SELECTED and self._kambium.propagate_state:
             self.toolchanger.selected_tool = self   # type: ignore # Child class
-        elif self.state == self.StateType.ACTIVE and self._ktc.propagate_state:
+        elif self.state == self.StateType.ACTIVE and self._kambium.propagate_state:
             self.toolchanger.selected_tool = self   # type: ignore # Child class
-            self._ktc.active_tool = self
+            self._kambium.active_tool = self
 
         if value == self.StateType.ERROR:
-            self.log.always("KTC Tool %s is now in error state." % self.name)
+            self.log.always("Kambium Tool %s is now in error state." % self.name)
 
     def select(self, final_selected=False):
         pass
@@ -505,22 +596,22 @@ class KtcBaseToolClass(KtcBaseClass):
     def deselect(self):
         pass
 
-class KtcConstantsClass:
-    '''Constants for KTC. These are to be inherited by other classes.
+class KambiumConstantsClass:
+    '''Constants for Kambium. These are to be inherited by other classes.
     '''
     # Value of Unknown and None tools are set in module scope.
     TOOL_NUMBERLESS_N = TOOL_NUMBERLESS_N
     TOOL_UNKNOWN_N = TOOL_UNKNOWN_N
     TOOL_NONE_N = TOOL_NONE_N
     TOOL_UNKNOWN = typing.cast(
-        'ktc_tool.KtcTool',
-        KtcBaseToolClass(name="tool_unknown",
+        'kmb_tool.KambiumTool',
+        KambiumBaseToolClass(name="tool_unknown",
                          number=TOOL_UNKNOWN_N,
                          config = None))   # type: ignore
     TOOL_NONE = typing.cast(
-        'ktc_tool.KtcTool',
-        KtcBaseToolClass(name="tool_none",
+        'kmb_tool.KambiumTool',
+        KambiumBaseToolClass(name="tool_none",
                          number=TOOL_NONE_N,
                          config = None))         # type: ignore
-    TOOL_NONE._state = TOOL_UNKNOWN._state = KtcBaseClass.StateType.CONFIGURED  # pylint: disable=protected-access
+    TOOL_NONE._state = TOOL_UNKNOWN._state = KambiumBaseClass.StateType.CONFIGURED  # pylint: disable=protected-access
     INVALID_TOOLS = (TOOL_UNKNOWN, TOOL_NONE, None)

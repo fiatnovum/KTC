@@ -1,2 +1,2 @@
-# KTC Test Suite
+# Kambium Test Suite
 

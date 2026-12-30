@@ -1,2 +1,2 @@
-# Integration tests for KTC
+# Integration tests for Kambium
 

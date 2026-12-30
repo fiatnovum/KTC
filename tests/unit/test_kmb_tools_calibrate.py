@@ -1,4 +1,4 @@
-# Unit tests for ktc_tools_calibrate.py
+# Unit tests for kmb_tools_calibrate.py
 #
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
@@ -6,18 +6,18 @@
 from __future__ import annotations
 import unittest
 
-from tests.harness import KtcTestCase
-from klippy.extras.ktc_tools_calibrate import (
+from tests.harness import KambiumTestCase
+from klippy.extras.kmb_tools_calibrate import (
     Axis,
     Directions,
     Position,
-    KtcToolsCalibrate,
+    KambiumToolsCalibrate,
     PrinterProbeMultiAxis,
 )
 from klippy.pins import error as PinError
 
 
-class TestKtcToolsCalibrate(KtcTestCase):
+class TestKambiumToolsCalibrate(KambiumTestCase):
     """Test suite for nozzle alignment probe geometry, virtual endstops, and math."""
 
     def test_geometry_and_directions(self) -> None:

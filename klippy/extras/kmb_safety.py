@@ -1,7 +1,7 @@
-# KTC - Klipper Tool Changer code (v.2)
+# Kambium - Tool Changer for Klipper
 # Extended Tool Safety module
 #
-# This file is part of the KTC extension for the Klipper firmware.
+# This file is part of the Kambium extension for the Klipper firmware.
 #
 # Copyright (C) 2024 Andrei Ignat <andrei@ignat.se>
 # Copyright (C) 2026 Asher Edwards <asher@fiatnovum.com>
@@ -19,10 +19,10 @@ if typing.TYPE_CHECKING:
     except (ImportError, ValueError):
         from ...klipper.klippy import configfile
         from ...klipper.klippy.extras import gcode_macro as klippy_gcode_macro
-    from . import ktc, ktc_log, ktc_tool, ktc_toolchanger, ktc_base
+    from . import kmb, kmb_log, kmb_tool, kmb_toolchanger, kmb_base
 
 
-class KtcSwitchSensor:
+class KambiumSwitchSensor:
     """Encapsulates a physical microswitch / optical sensor pin using Klipper's buttons."""
 
     def __init__(
@@ -59,7 +59,7 @@ class KtcSwitchSensor:
         self.event_count += 1
         self.last_eventtime = eventtime
         logging.debug(
-            "KtcSwitchSensor [%s] event #%d: state=%s",
+            "KambiumSwitchSensor [%s] event #%d: state=%s",
             self.pin_name,
             self.event_count,
             self.state,
@@ -74,16 +74,16 @@ class KtcSwitchSensor:
         return self.state
 
 
-class KtcSafety:
-    """Safety controller attached to a KtcToolchanger."""
+class KambiumSafety:
+    """Safety controller attached to a KambiumToolchanger."""
 
-    def __init__(self, toolchanger: "ktc_toolchanger.KtcToolchanger", config: "configfile.ConfigWrapper"):
+    def __init__(self, toolchanger: "kmb_toolchanger.KambiumToolchanger", config: "configfile.ConfigWrapper"):
         self.toolchanger = toolchanger
         self.printer = toolchanger.printer
         self.config = config
 
         self.enabled: bool = True
-        self.carriage_sensor: typing.Optional[KtcSwitchSensor] = None
+        self.carriage_sensor: typing.Optional[KambiumSwitchSensor] = None
         self._last_drop_eventtime: float = 0.0
         self._last_mount_eventtime: float = 0.0
         self._last_dismount_eventtime: float = 0.0
@@ -100,7 +100,7 @@ class KtcSafety:
         # Register carriage sensor during __init__ before MCU connects and builds config
         pin = getattr(self.toolchanger, "tool_present_pin", None) or self.config.get("tool_present_pin", None)
         if pin:
-            self.carriage_sensor = KtcSwitchSensor(
+            self.carriage_sensor = KambiumSwitchSensor(
                 self.printer,
                 self.config,
                 pin,
@@ -130,7 +130,7 @@ class KtcSafety:
         if self.carriage_sensor is None:
             pin = getattr(self.toolchanger, "tool_present_pin", None) or self.config.get("tool_present_pin", None)
             if pin:
-                self.carriage_sensor = KtcSwitchSensor(
+                self.carriage_sensor = KambiumSwitchSensor(
                     self.printer,
                     self.config,
                     pin,
@@ -139,10 +139,10 @@ class KtcSafety:
 
     def _resolve_event_delay(
         self,
-        tool: typing.Optional["ktc_tool.KtcTool"] = None,
+        tool: typing.Optional["kmb_tool.KambiumTool"] = None,
     ) -> float:
         """Resolves sensor event delay in seconds, defaulting to 0.25 (250ms)."""
-        for obj in (tool, self.toolchanger, getattr(self.toolchanger, "_ktc", None)):
+        for obj in (tool, self.toolchanger, getattr(self.toolchanger, "_kambium", None)):
             if obj is not None and obj not in getattr(self.toolchanger, "INVALID_TOOLS", ()):
                 val = getattr(obj, "event_delay", None)
                 if val is not None:
@@ -155,27 +155,27 @@ class KtcSafety:
     def _resolve_gcode_param(
         self,
         attr_name: str,
-        tool: typing.Optional["ktc_tool.KtcTool"] = None,
+        tool: typing.Optional["kmb_tool.KambiumTool"] = None,
         default: str = "",
     ) -> str:
-        """Resolves gcode parameter, prioritizing tool, then toolchanger, then top ktc object."""
-        for obj in (tool, self.toolchanger, getattr(self.toolchanger, "_ktc", None)):
+        """Resolves gcode parameter, prioritizing tool, then toolchanger, then top kambium object."""
+        for obj in (tool, self.toolchanger, getattr(self.toolchanger, "_kambium", None)):
             if obj is not None and obj not in getattr(self.toolchanger, "INVALID_TOOLS", ()):
                 val = getattr(obj, attr_name, None)
                 if val:
                     return val
         return default
 
-    def _get_error_gcode(self, tool: typing.Optional["ktc_tool.KtcTool"] = None) -> str:
+    def _get_error_gcode(self, tool: typing.Optional["kmb_tool.KambiumTool"] = None) -> str:
         return self._resolve_gcode_param("_on_tool_change_error_gcode", tool=tool, default="PAUSE")
 
-    def _get_drop_gcode(self, tool: typing.Optional["ktc_tool.KtcTool"] = None) -> str:
+    def _get_drop_gcode(self, tool: typing.Optional["kmb_tool.KambiumTool"] = None) -> str:
         return self._resolve_gcode_param("_on_tool_drop_gcode", tool=tool, default="PAUSE")
 
-    def _get_mount_gcode(self, tool: typing.Optional["ktc_tool.KtcTool"] = None) -> str:
+    def _get_mount_gcode(self, tool: typing.Optional["kmb_tool.KambiumTool"] = None) -> str:
         return self._resolve_gcode_param("_on_tool_mount_gcode", tool=tool, default="")
 
-    def _get_dismount_gcode(self, tool: typing.Optional["ktc_tool.KtcTool"] = None) -> str:
+    def _get_dismount_gcode(self, tool: typing.Optional["kmb_tool.KambiumTool"] = None) -> str:
         return self._resolve_gcode_param("_on_tool_dismount_gcode", tool=tool, default="")
 
     def _is_printer_moving(self, eventtime: float) -> bool:
@@ -201,7 +201,7 @@ class KtcSafety:
         self,
         eventtime: float,
         state: bool,
-        tool: typing.Optional["ktc_tool.KtcTool"] = None,
+        tool: typing.Optional["kmb_tool.KambiumTool"] = None,
     ):
         """Real-time callback from switch pin change."""
         if not self.enabled or self._in_toolchange:
@@ -209,8 +209,8 @@ class KtcSafety:
 
         tc_state = self.toolchanger.state
         active_tool = self.toolchanger.selected_tool
-        if (active_tool in self.toolchanger.INVALID_TOOLS or active_tool is None) and self.toolchanger._ktc:
-            active_tool = self.toolchanger._ktc.active_tool
+        if (active_tool in self.toolchanger.INVALID_TOOLS or active_tool is None) and self.toolchanger._kambium:
+            active_tool = self.toolchanger._kambium.active_tool
 
         target_tool = tool if tool is not None else active_tool
 
@@ -230,7 +230,7 @@ class KtcSafety:
         if tc_state in transition_states:
             return
 
-        if self.toolchanger._ktc is not None and self.toolchanger._ktc.state in (
+        if self.toolchanger._kambium is not None and self.toolchanger._kambium.state in (
             self.toolchanger.StateType.CHANGING,
             self.toolchanger.StateType.SELECTING,
             self.toolchanger.StateType.DESELECTING,
@@ -295,8 +295,8 @@ class KtcSafety:
                 tool_name = tool_obj.name if tool_obj and tool_obj not in self.toolchanger.INVALID_TOOLS else "unknown"
 
                 self.toolchanger.selected_tool = self.toolchanger.TOOL_NONE
-                if self.toolchanger._ktc:
-                    self.toolchanger._ktc.active_tool = self.toolchanger.TOOL_NONE
+                if self.toolchanger._kambium:
+                    self.toolchanger._kambium.active_tool = self.toolchanger.TOOL_NONE
 
                 if self.toolchanger.state != self.toolchanger.StateType.ERROR:
                     self.toolchanger.state = self.toolchanger.StateType.READY
@@ -308,11 +308,11 @@ class KtcSafety:
 
                 if tc_state == self.toolchanger.StateType.ERROR:
                     msg = (
-                        f"KTC SAFETY: Tool '{tool_name}' manually dismounted from '{self.toolchanger.name}'. "
-                        "Safety lock remains active: run KTC_SAFETY_UNLOCK to resume."
+                        f"Kambium SAFETY: Tool '{tool_name}' manually dismounted from '{self.toolchanger.name}'. "
+                        "Safety lock remains active: run KMB_SAFETY_UNLOCK to resume."
                     )
                 else:
-                    msg = f"KTC SAFETY: Tool '{tool_name}' manually dismounted from '{self.toolchanger.name}'."
+                    msg = f"Kambium SAFETY: Tool '{tool_name}' manually dismounted from '{self.toolchanger.name}'."
                 if self.toolchanger.log:
                     self.toolchanger.log.always(msg)
                 else:
@@ -329,7 +329,7 @@ class KtcSafety:
                 self._cancel_pending_drop()
                 if self.toolchanger.log:
                     self.toolchanger.log.info(
-                        f"KTC SAFETY: Tool presence reasserted within debounce window ({self.toolchanger.name}); transient drop cancelled."
+                        f"Kambium SAFETY: Tool presence reasserted within debounce window ({self.toolchanger.name}); transient drop cancelled."
                     )
                 if getattr(self, "_mounted_by_machine", False) or tc_state == self.toolchanger.StateType.ENGAGED:
                     return
@@ -361,13 +361,13 @@ class KtcSafety:
                 # Tool reconnected after error / tool drop
                 if tool_obj and tool_obj not in self.toolchanger.INVALID_TOOLS:
                     self.toolchanger.selected_tool = tool_obj
-                    if self.toolchanger._ktc:
-                        self.toolchanger._ktc.active_tool = tool_obj
+                    if self.toolchanger._kambium:
+                        self.toolchanger._kambium.active_tool = tool_obj
                     tool_obj.state = self.toolchanger.StateType.ERROR
 
                 msg = (
-                    f"KTC SAFETY: Tool '{tool_name}' sensor indicates tool re-connected on '{self.toolchanger.name}'. "
-                    "Safety lock remains active: run KTC_SAFETY_UNLOCK to resume."
+                    f"Kambium SAFETY: Tool '{tool_name}' sensor indicates tool re-connected on '{self.toolchanger.name}'. "
+                    "Safety lock remains active: run KMB_SAFETY_UNLOCK to resume."
                 )
                 if self.toolchanger.log:
                     self.toolchanger.log.always(msg)
@@ -383,12 +383,12 @@ class KtcSafety:
                 # Manual mount onto carriage
                 if tool_obj and tool_obj not in self.toolchanger.INVALID_TOOLS:
                     self.toolchanger.selected_tool = tool_obj
-                    if self.toolchanger._ktc:
-                        self.toolchanger._ktc.active_tool = tool_obj
+                    if self.toolchanger._kambium:
+                        self.toolchanger._kambium.active_tool = tool_obj
                     tool_obj.state = self.toolchanger.StateType.ENGAGED
                     self.toolchanger.state = self.toolchanger.StateType.ENGAGED
 
-                msg = f"KTC SAFETY: Tool '{tool_name}' manually mounted on '{self.toolchanger.name}'."
+                msg = f"Kambium SAFETY: Tool '{tool_name}' manually mounted on '{self.toolchanger.name}'."
                 if self.toolchanger.log:
                     self.toolchanger.log.always(msg)
                 else:
@@ -399,12 +399,12 @@ class KtcSafety:
                     tool=tool_obj,
                 )
 
-    def get_physically_attached_tool(self) -> typing.Optional["ktc_tool.KtcTool"]:
+    def get_physically_attached_tool(self) -> typing.Optional["kmb_tool.KambiumTool"]:
         """Scans all tools on this toolchanger to find which tool's present sensor is triggered."""
         tools_list = list(self.toolchanger.tools.values())
-        if not tools_list and getattr(self.toolchanger, "_ktc", None):
+        if not tools_list and getattr(self.toolchanger, "_kambium", None):
             tools_list = [
-                t for t in self.toolchanger._ktc.all_tools.values()
+                t for t in self.toolchanger._kambium.all_tools.values()
                 if t not in self.toolchanger.INVALID_TOOLS and getattr(t, "toolchanger", None) == self.toolchanger
             ]
         for tool in tools_list:
@@ -413,7 +413,7 @@ class KtcSafety:
                 return tool
         return None
 
-    def query_tool_present(self, tool: typing.Optional["ktc_tool.KtcTool"] = None) -> typing.Optional[bool]:
+    def query_tool_present(self, tool: typing.Optional["kmb_tool.KambiumTool"] = None) -> typing.Optional[bool]:
         """Unified sensor resolution:
         1. Checks tool-specific sensor (if defined on tool).
         2. Checks toolchanger carriage sensor (if defined).
@@ -438,9 +438,9 @@ class KtcSafety:
 
         # Check all configured tool sensors on this toolchanger
         tools_list = list(self.toolchanger.tools.values())
-        if not tools_list and getattr(self.toolchanger, "_ktc", None):
+        if not tools_list and getattr(self.toolchanger, "_kambium", None):
             tools_list = [
-                t for t in self.toolchanger._ktc.all_tools.values()
+                t for t in self.toolchanger._kambium.all_tools.values()
                 if t not in self.toolchanger.INVALID_TOOLS and getattr(t, "toolchanger", None) == self.toolchanger
             ]
         tool_sensors = [
@@ -456,7 +456,7 @@ class KtcSafety:
 
         return None
 
-    def has_sensor(self, tool: typing.Optional["ktc_tool.KtcTool"] = None) -> bool:
+    def has_sensor(self, tool: typing.Optional["kmb_tool.KambiumTool"] = None) -> bool:
         """Returns True if any physical sensor is available for this toolchanger or tool."""
         if tool is not None and tool not in self.toolchanger.INVALID_TOOLS:
             return (
@@ -464,9 +464,9 @@ class KtcSafety:
                 or self.carriage_sensor is not None
             )
         tools_list = list(self.toolchanger.tools.values())
-        if not tools_list and getattr(self.toolchanger, "_ktc", None):
+        if not tools_list and getattr(self.toolchanger, "_kambium", None):
             tools_list = [
-                t for t in self.toolchanger._ktc.all_tools.values()
+                t for t in self.toolchanger._kambium.all_tools.values()
                 if t not in self.toolchanger.INVALID_TOOLS and getattr(t, "toolchanger", None) == self.toolchanger
             ]
         return (
@@ -474,7 +474,7 @@ class KtcSafety:
             or any(getattr(t, "tool_present_sensor", None) is not None for t in tools_list)
         )
 
-    def verify_tool_pickup(self, tool: "ktc_tool.KtcTool"):
+    def verify_tool_pickup(self, tool: "kmb_tool.KambiumTool"):
         """Called after tool_select_gcode to verify tool is physically mounted."""
         if not self.enabled or not getattr(self.toolchanger, "verify_tool_pickup", True):
             return
@@ -505,7 +505,7 @@ class KtcSafety:
             else:
                 diag = ""
             msg = (
-                f"KTC SAFETY ERROR: Pickup verification failed for tool '{tool.name}' "
+                f"Kambium SAFETY ERROR: Pickup verification failed for tool '{tool.name}' "
                 f"on toolchanger '{self.toolchanger.name}'. Switch indicates tool is not attached{diag}."
             )
             if self.toolchanger.log:
@@ -520,7 +520,7 @@ class KtcSafety:
             )
             raise self.printer.command_error(msg)
 
-    def verify_tool_dropoff(self, tool: "ktc_tool.KtcTool"):
+    def verify_tool_dropoff(self, tool: "kmb_tool.KambiumTool"):
         """Called after tool_deselect_gcode to verify tool is physically detached."""
         if not self.enabled or not getattr(self.toolchanger, "verify_tool_dropoff", True):
             return
@@ -565,7 +565,7 @@ class KtcSafety:
                 diag = f" (pin: {dock_sensor.pin_name})" if dock_sensor else ""
                 detail = f"Dock sensor indicates tool not seated in dock{diag}"
             msg = (
-                f"KTC SAFETY ERROR: Dropoff verification failed for tool '{tool.name}' "
+                f"Kambium SAFETY ERROR: Dropoff verification failed for tool '{tool.name}' "
                 f"on toolchanger '{self.toolchanger.name}'. {detail}."
             )
             if self.toolchanger.log:
@@ -580,7 +580,7 @@ class KtcSafety:
             )
             raise self.printer.command_error(msg)
 
-    def _resolve_tool_from_state_or_sensor(self) -> typing.Tuple[typing.Optional["ktc_tool.KtcTool"], typing.Optional[bool]]:
+    def _resolve_tool_from_state_or_sensor(self) -> typing.Tuple[typing.Optional["kmb_tool.KambiumTool"], typing.Optional[bool]]:
         """Resolves tool identity from toolchanger state, persistent state, or active physical sensor.
         Returns a tuple of (resolved_tool, is_present)."""
         tool = self.toolchanger.selected_tool
@@ -599,8 +599,8 @@ class KtcSafety:
                     if t_name.lower() == persisted_name:
                         matched = t_obj
                         break
-                if matched is None and getattr(self.toolchanger, "_ktc", None):
-                    for t_name, t_obj in self.toolchanger._ktc.all_tools.items():
+                if matched is None and getattr(self.toolchanger, "_kambium", None):
+                    for t_name, t_obj in self.toolchanger._kambium.all_tools.items():
                         if t_name.lower() == persisted_name and getattr(t_obj, "toolchanger", None) == self.toolchanger:
                             matched = t_obj
                             break
@@ -610,8 +610,8 @@ class KtcSafety:
             elif persisted_name == self.toolchanger.TOOL_NONE.name.lower():
                 self.toolchanger.selected_tool = self.toolchanger.TOOL_NONE
 
-        if (tool in self.toolchanger.INVALID_TOOLS or tool is None) and self.toolchanger._ktc:
-            tool = self.toolchanger._ktc.active_tool
+        if (tool in self.toolchanger.INVALID_TOOLS or tool is None) and self.toolchanger._kambium:
+            tool = self.toolchanger._kambium.active_tool
 
         is_present = self.query_tool_present(tool)
 
@@ -651,8 +651,8 @@ class KtcSafety:
         )
         if delay is None:
             delay = getattr(self.toolchanger, "on_reboot_tool_attached_delay", None)
-        if delay is None and self.toolchanger._ktc:
-            delay = getattr(self.toolchanger._ktc, "on_reboot_tool_attached_delay", None)
+        if delay is None and self.toolchanger._kambium:
+            delay = getattr(self.toolchanger._kambium, "on_reboot_tool_attached_delay", None)
         if delay is None:
             delay = 2.0
 
@@ -664,9 +664,9 @@ class KtcSafety:
             )
             detection_source = "physically detected" if is_present is True else "software state indicates tool"
             msg = (
-                f"KTC SAFETY WARNING: Tool '{tool_name}' {detection_source} attached on reboot on '{self.toolchanger.name}'! "
+                f"Kambium SAFETY WARNING: Tool '{tool_name}' {detection_source} attached on reboot on '{self.toolchanger.name}'! "
                 "Toolchanger locked in ERROR state to prevent unexpected tool changes. "
-                "Run KTC_SAFETY_UNLOCK to proceed."
+                "Run KMB_SAFETY_UNLOCK to proceed."
             )
             if self.toolchanger.log:
                 self.toolchanger.log.always(msg)
@@ -676,22 +676,22 @@ class KtcSafety:
             self.toolchanger.state = self.toolchanger.StateType.ERROR
             if tool and tool not in self.toolchanger.INVALID_TOOLS:
                 tool.state = tool.StateType.ERROR
-            if self.toolchanger._ktc and tool and tool not in self.toolchanger.INVALID_TOOLS:
-                self.toolchanger._ktc.active_tool = tool
+            if self.toolchanger._kambium and tool and tool not in self.toolchanger.INVALID_TOOLS:
+                self.toolchanger._kambium.active_tool = tool
 
             reboot_gcode = (
                 getattr(tool, "_on_reboot_tool_attached_gcode", None)
                 or getattr(self.toolchanger, "_on_reboot_tool_attached_gcode", None)
-                or (getattr(self.toolchanger._ktc, "_on_reboot_tool_attached_gcode", None) if self.toolchanger._ktc else None)
+                or (getattr(self.toolchanger._kambium, "_on_reboot_tool_attached_gcode", None) if self.toolchanger._kambium else None)
                 or ""
             )
             self._schedule_reboot_action(msg, reboot_gcode, tool, delay)
         elif is_present is False and tool not in self.toolchanger.INVALID_TOOLS and tool is not None:
             # Active tool was tracked in persistent state, but physically NOT attached on reboot!
             msg = (
-                f"KTC SAFETY WARNING: Software state indicates Tool '{tool.name}' was active, "
+                f"Kambium SAFETY WARNING: Software state indicates Tool '{tool.name}' was active, "
                 f"but physical sensor indicates tool is NOT attached on '{self.toolchanger.name}'! "
-                "Toolchanger locked in ERROR state. Re-attach tool and run KTC_SAFETY_UNLOCK to proceed."
+                "Toolchanger locked in ERROR state. Re-attach tool and run KMB_SAFETY_UNLOCK to proceed."
             )
             if self.toolchanger.log:
                 self.toolchanger.log.always(msg)
@@ -700,15 +700,15 @@ class KtcSafety:
 
             self.toolchanger.state = self.toolchanger.StateType.ERROR
             tool.state = tool.StateType.ERROR
-            if self.toolchanger._ktc:
-                self.toolchanger._ktc.active_tool = tool
+            if self.toolchanger._kambium:
+                self.toolchanger._kambium.active_tool = tool
             self._schedule_reboot_action(msg, self._get_error_gcode(tool=tool), tool, delay)
 
     def _schedule_reboot_action(
         self,
         msg: str,
         gcode: str,
-        tool: typing.Optional["ktc_tool.KtcTool"],
+        tool: typing.Optional["kmb_tool.KambiumTool"],
         delay: float,
     ):
         if delay <= 0:
@@ -786,7 +786,7 @@ class KtcSafety:
         self._mounted_by_machine = False
 
         msg = (
-            f"KTC SAFETY ALERT: Tool drop detected on toolchanger '{self.toolchanger.name}' ({reason})! "
+            f"Kambium SAFETY ALERT: Tool drop detected on toolchanger '{self.toolchanger.name}' ({reason})! "
             f"Active tool '{tool_name}' detached unexpectedly."
         )
         if self.toolchanger.log:
@@ -829,27 +829,27 @@ class KtcSafety:
             if self.toolchanger.selected_tool not in self.toolchanger.INVALID_TOOLS:
                 self.toolchanger.selected_tool.state = self.toolchanger.StateType.ENGAGED
                 self.toolchanger.state = self.toolchanger.StateType.ENGAGED
-                if self.toolchanger._ktc:
-                    self.toolchanger._ktc.active_tool = self.toolchanger.selected_tool
+                if self.toolchanger._kambium:
+                    self.toolchanger._kambium.active_tool = self.toolchanger.selected_tool
                 msg = (
-                    f"KTC SAFETY: Unlocked '{self.toolchanger.name}'. "
+                    f"Kambium SAFETY: Unlocked '{self.toolchanger.name}'. "
                     f"Tool '{self.toolchanger.selected_tool.name}' is attached (ENGAGED). "
                     "Normal deselect will run on subsequent toolchange."
                 )
             else:
                 self.toolchanger.state = self.toolchanger.StateType.ENGAGED
                 msg = (
-                    f"KTC SAFETY: Unlocked '{self.toolchanger.name}'. "
-                    "Tool attached but identity unknown. Use KTC_SET_ACTIVE_TOOL to specify tool if desired."
+                    f"Kambium SAFETY: Unlocked '{self.toolchanger.name}'. "
+                    "Tool attached but identity unknown. Use KMB_SET_ACTIVE_TOOL to specify tool if desired."
                 )
         else:
             # Sensor confirms no tool attached, or no sensor is configured and software state was TOOL_NONE
             self.toolchanger.selected_tool = self.toolchanger.TOOL_NONE
             self.toolchanger.state = self.toolchanger.StateType.READY
-            if self.toolchanger._ktc:
-                self.toolchanger._ktc.active_tool = self.toolchanger.TOOL_NONE
+            if self.toolchanger._kambium:
+                self.toolchanger._kambium.active_tool = self.toolchanger.TOOL_NONE
             msg = (
-                f"KTC SAFETY: Unlocked '{self.toolchanger.name}'. "
+                f"Kambium SAFETY: Unlocked '{self.toolchanger.name}'. "
                 "Carriage empty (TOOL_NONE, READY). Ready for tool selection."
             )
 
@@ -862,33 +862,28 @@ class KtcSafety:
             elif t.state == self.toolchanger.StateType.ERROR:
                 t.state = self.toolchanger.StateType.READY
 
-        # Clear error on top ktc object if it was in error
-        if self.toolchanger._ktc and self.toolchanger._ktc.state == self.toolchanger.StateType.ERROR:
-            self.toolchanger._ktc.state = self.toolchanger.state
+        # Clear error on top kambium object if it was in error
+        if self.toolchanger._kambium and self.toolchanger._kambium.state == self.toolchanger.StateType.ERROR:
+            self.toolchanger._kambium.state = self.toolchanger.state
 
         if self.toolchanger.log:
             self.toolchanger.log.always(msg)
         else:
             self.printer.lookup_object("gcode").respond_info(msg)
 
-    def _run_gcode_callback(self, gcode_str: str, tool: typing.Optional["ktc_tool.KtcTool"] = None):
+    def _run_gcode_callback(self, gcode_str: str, tool: typing.Optional["kmb_tool.KambiumTool"] = None):
         if not gcode_str or not gcode_str.strip():
             return
         try:
-            gcode_macro: "klippy_gcode_macro.PrinterGCodeMacro" = self.printer.lookup_object("gcode_macro")
-            template = gcode_macro.load_template(self.config, "", gcode_str)
-            context = template.create_template_context()
-            if tool is not None and tool not in self.toolchanger.INVALID_TOOLS:
-                context["myself"] = tool.get_status()
-            else:
-                context["myself"] = self.toolchanger.get_status()
-            context["toolchanger"] = self.toolchanger.get_status()
-            if self.toolchanger._ktc is not None:
-                context["ktc"] = self.toolchanger._ktc.get_status()
-            context["STATE_TYPE"] = self.toolchanger.StateType
-            template.run_gcode_from_command(context)
+            is_valid_tool = tool is not None and tool not in self.toolchanger.INVALID_TOOLS
+            myself = tool if is_valid_tool else self.toolchanger
+            self.toolchanger.run_gcode_template(
+                gcode_str=gcode_str,
+                myself=myself,
+                toolchanger=self.toolchanger,
+            )
         except Exception as e:
-            msg = f"KTC SAFETY: Error running safety callback: {e}"
+            msg = f"Kambium SAFETY: Error running safety callback: {e}"
             if self.toolchanger.log:
                 self.toolchanger.log.always(msg)
             self.printer.lookup_object("gcode").respond_info(msg)
