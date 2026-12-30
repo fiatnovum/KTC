@@ -1,30 +1,30 @@
-# Development doc for KTC
+# Development doc for Kambium
 
 ## Setting up enviroment.
-KTC includes PEP 484 type stub interfaces (`typings/klippy/*.pyi`), so external Klipper source is NOT required for typing or IDE autocompletion. Standard Python IDE type checkers (Pyright, Pylance, Mypy) work out of the box with `stubPath: "typings"`. Run tests with `python3 run_tests.py`.
+Kambium includes PEP 484 type stub interfaces (`typings/klippy/*.pyi`), so external Klipper source is NOT required for typing or IDE autocompletion. Standard Python IDE type checkers (Pyright, Pylance, Mypy) work out of the box with `stubPath: "typings"`. Run tests with `python3 run_tests.py`.
 
 ## Why so many classes?
-> Using inherited classes from Ktc code can use the BaseClass for typechecks and not cross import.
+> Using inherited classes from Kambium code can use the BaseClass for typechecks and not cross import.
 > This minimizes risk for circular imports.
 >
-> Each class can import ktc and ktc can not import them inside the init().
+> Each class can import kmb and kambium can not import them inside the init().
 > The classes should not import or load eachother inside the init()
 
 ## Load paths
 ### Minimum configuration load path:
 Minimum configuration would be one tool declared.
 
-- The tool loads ktc in it's init.
-- ktc loads ktc_persistent at init.
-- ktc_persistent loads log at init.
-- ktc_persistent loads persistent data from file at init.
-- ktc_config_default_toolchanger adds default_toolchanger
-- ktc_config_default_toolchanger adds the toolchanger to ktc.toolchangers
-- ktc._config_tools adds the tool(s) to ktc.default_toolchanger.tools
-- ktc._config_tools adds the tool(s) to ktc.all_toolls
+- The tool loads kambium in it's init.
+- kambium loads kambium_persistent at init.
+- kambium_persistent loads log at init.
+- kambium_persistent loads persistent data from file at init.
+- kmb_config_default_toolchanger adds default_toolchanger
+- kmb_config_default_toolchanger adds the toolchanger to kmb.toolchangers
+- kambium._config_tools adds the tool(s) to kmb.default_toolchanger.tools
+- kambium._config_tools adds the tool(s) to kambium.all_toolls
 
 1- (Run configure_inherited_params recursevly)
-    1- Run on ktc
+    1- Run on kambium
         2- Run on default_toolchanger
         3- Make a dictionary of tools that are toolchanger parents.
         3- Run on first tool of default_toolchanger
@@ -46,7 +46,7 @@ All obj having ran configure_inherited_params get state=configured.
 
 
 ## Tool Heaters
-When a tool has a heater it checks if a heater obj exists for it in ktc.all_heaters[]
+When a tool has a heater it checks if a heater obj exists for it in kambium.all_heaters[]
 If it exists, then link to it.
 If it does not exist, create with own timers. Own object.
 When selecting tool, check if heater changes.
@@ -62,7 +62,7 @@ When selecting tool, check if heater changes.
                 - just set to OFF
 
 
-- ktc runs .initialize() on all toolchangers with .init_mode == "ON_START" recursevly.
+- kambium runs .initialize() on all toolchangers with .init_mode == "ON_START" recursevly.
 
 ## Configuration:
 ### Inheritable
@@ -75,11 +75,11 @@ When selecting tool, check if heater changes.
 - standby_to_powerdown_time = 0.1:     Seconds to wait when a tool has been deselected, before changing temperature on heater to standy temperature. 0.1 is a tenth of a second.
 Use something like  86400 to wait 24h if you want to run indefinitly.
 - heater_standby_to_powerdown_delay = 0.2: As above but from active to off.
-- init_offset = "":     Toolhead offset. If not set anywhere, will default to "0.0,0.0,0.0". Must be deleted after the value has been read once. Can be put in again to overwrite to other value. Or use the KTC_TOOL_OFFSET_SAVE GCode command.
+- init_offset = "":     Toolhead offset. If not set anywhere, will default to "0.0,0.0,0.0". Must be deleted after the value has been read once. Can be put in again to overwrite to other value. Or use the KMB_TOOL_OFFSET_SAVE GCode command.
 - force_deselect_when_parent_deselects = True: 
     Does nothing for tools on default toolchanger.
     When deselecting the parent tool, deselect this tool first. Otherwise it will be left
-    selected on the toolchanger but not active on ktc.
+    selected on the toolchanger but not active on kambium.
 - parent_must_be_selected_on_deselect = True:
     Does nothing for tools on default toolchanger or tools having force_deselect_when_parent_deselects True.
     Used to speed up multilayer toolchanging when False.
@@ -93,25 +93,25 @@ Use something like  86400 to wait 24h if you want to run indefinitly.
     Speeds up toolchanging while providing security
 
 ### NonInheritable
-#### KTC (all optional)
-- propagate_state = True. When state is changed on a tool then it's toolchanger and the ktc object also changes state accordigly. Use False if you need to control the state manually from GCode.
+#### Kambium (all optional)
+- propagate_state = True. When state is changed on a tool then it's toolchanger and the kambium object also changes state accordigly. Use False if you need to control the state manually from GCode.
 
 
-#### KtcToolchanger
+#### KambiumToolchanger
 - init_mode = MANUAL:    When is the toolchanger initialized in relation to printer start and homing.
 - init_order = INDEPENDENT:   And in relation to the parent tool.
 - force_deselect_when_parent_deselects = False
 - parent_tool = ""
 
-### KtcTool
+### KambiumTool
 tool_number = None:     For use with "T#" gcode commands in by slicer. Defaults to not using.
 toolchanger = Default:  Toolchanger this is on, defaults to Default changer.
 
 
-## Base clases defined in ktc.py
+## Base clases defined in kmb.py
 
-> ### KtcBaseClass:
-> The base all Ktc Classes inherits.
+> ### KambiumBaseClass:
+> The base all Kambium Classes inherits.
 > - functions:
 >   - __init__:   Optional config. If config is not None, Load self.config, self.printer and self.gcode reference.
 >   - configure_inherited_params:     Loads inherited parameters from instances that this instance inherits from.
@@ -122,8 +122,8 @@ toolchanger = Default:  Toolchanger this is on, defaults to Default changer.
 >   - self.gcode:
 >   - self.reactor:
 
-> ### KtcBaseChangerClass(KtcBaseClass)
-> The base all Ktc_Toolchanger inherits.
+> ### KambiumBaseChangerClass(KambiumBaseClass)
+> The base all Kambium_Toolchanger inherits.
 > - functions:
 >   - __init__: config required.
 >   - configure_inherited_params:     Loads inherited parameters from instances that this instance inherits from.
@@ -132,8 +132,8 @@ toolchanger = Default:  Toolchanger this is on, defaults to Default changer.
 >   - self.tools{}:         List of all tools on the toolchanger.
 >   - self.active_tool:     Selected Tool.
 
-> ### KtcBaseToolClass(KtcBaseClass)
-> The base all Ktc_Toolchanger inherits.
+> ### KambiumBaseToolClass(KambiumBaseClass)
+> The base all Kambium_Toolchanger inherits.
 > - functions:
 >   - __init__: config required.
 >   - configure_inherited_params:     Loads inherited parameters from instances that this instance inherits from.
@@ -144,14 +144,14 @@ toolchanger = Default:  Toolchanger this is on, defaults to Default changer.
 
 
 
-> ### KtcConstantsClass:
-> Class to include CONSTANTS. This are instances of KtcBaseToolClass so they must be inherited paralel.
+> ### KambiumConstantsClass:
+> Class to include CONSTANTS. This are instances of KambiumBaseToolClass so they must be inherited paralel.
 > - CONSTANTS:
 >   - TOOL_NUMBERLESS_N = TOOL_NUMBERLESS_N
 >   - TOOL_NONE_N: -1
 >   - TOOL_UNKNOWN_N: -2
->   - TOOL_UNKNOWN: Instance KtcBaseToolClass: name="tool_unknown", number=TOOL_UNKNOWN_N
->   - TOOL_NONE = Instance KtcBaseToolClass:name="tool_none", number=TOOL_NONE_N
+>   - TOOL_UNKNOWN: Instance KambiumBaseToolClass: name="tool_unknown", number=TOOL_UNKNOWN_N
+>   - TOOL_NONE = Instance KambiumBaseToolClass:name="tool_none", number=TOOL_NONE_N
 
 
 ## Python files:
@@ -165,7 +165,7 @@ toolchanger = Default:  Toolchanger this is on, defaults to Default changer.
 
 
 
-ktc.py has all common methods that need only initialized once.
+kmb.py has all common methods that need only initialized once.
     -constants
     TOOL_UNKNOWN :  Special tool indicating stateunknown.
     TOOL_NONE :     Special tool when known state is that a toolchanger has no tool engaged.
@@ -178,8 +178,8 @@ ktc.py has all common methods that need only initialized once.
 
     -params
     tools:              dict[tool_name:tool]
-    tools_by_number:    dict[int, ktc_tool.KtcTool]
-    self.toolchangers:  dict[str, ktc_toolchanger.KtcToolchanger]
+    tools_by_number:    dict[int, kmb_tool.KambiumTool]
+    self.toolchangers:  dict[str, kmb_toolchanger.KambiumToolchanger]
 
     -get_status
     global_offset:      X,Y,Z
@@ -194,10 +194,10 @@ ktc.py has all common methods that need only initialized once.
     **self.params
 
 
-ktc_log.py is is initialized once and used for logging, statistics and saving persistant settings like offsets.
+kmb_log.py is is initialized once and used for logging, statistics and saving persistant settings like offsets.
 
 
-ktc_toolchanger.py is initialized for each toolchanger system and can have a parent_tool.
+kmb_toolchanger.py is initialized for each toolchanger system and can have a parent_tool.
     - configurable
     Name:       is case sensitive and can contain spaces
     params_*:           Aditional personizable options that can be used by macros.
@@ -214,8 +214,8 @@ ktc_toolchanger.py is initialized for each toolchanger system and can have a par
     -params
     tools:              dict[tool_name:tool]
     persistent_state:   Get the persistend state. ex. {'active_tool':'20',}
-    state :         ktc_toolchanger.STATE attr indicating current state.
-    init_mode:      ktc_toolchanger.INIT_MODE attr indicating method of initialization.
+    state :         kmb_toolchanger.STATE attr indicating current state.
+    init_mode:      kmb_toolchanger.INIT_MODE attr indicating method of initialization.
     active_tool:    tool object currently active. Defaults to TOOL_UNKNOWN
     init_order:     
     <!-- active_tool_n:  The toolnumber of the active_tool. -->
@@ -224,7 +224,7 @@ ktc_toolchanger.py is initialized for each toolchanger system and can have a par
     - get_status:
     tools:          list of tool.names in tools
     active_tool:    active_tool.name
-    init_mode:      ktc_toolchanger.INIT_MODE attr indicating method of initialization.
+    init_mode:      kmb_toolchanger.INIT_MODE attr indicating method of initialization.
     active_tool:    tool object currently active. Defaults to TOOL_UNKNOWN
 
     - methods
@@ -238,8 +238,8 @@ ktc_toolchanger.py is initialized for each toolchanger system and can have a par
                             If init_gcode is specified, it will run it.
                                 Atleast myself.state should be set for example to STATE.INITIALIZED.
                                 Can access this context: 
-                                    myself: The ktc_toolchanger being initialized.
-                                    ktc:    The ktc object.
+                                    myself: The kmb_toolchanger being initialized.
+                                    kambium:    The kambium object.
                                     STATE:  Constants for setting and comparing myself.state
                                     INIT_MODE: Constants for setting and comparing myself.init_mode
     persistent_state_set: Set the persistend state. ex. {'active_tool':'20',}
@@ -247,7 +247,7 @@ ktc_toolchanger.py is initialized for each toolchanger system and can have a par
 
     
 
-ktc_tool.py is initialized for each tool.
+kmb_tool.py is initialized for each tool.
     Name is case sensitive and can contain spaces
     params_*:        Aditional personizable options that can be used by macros.
     toolchanger:     Optional alternative. Uses default if not specified.
@@ -260,9 +260,9 @@ ktc_tool.py is initialized for each tool.
 - If final_selected has same changer as active_tool.
     - Deselect active_tool and continue selecting final_selected.
 - Else
-    - Recursivly check tools from active_tool to ktc if force_deselect_when_parent_change.
+    - Recursivly check tools from active_tool to kambium if force_deselect_when_parent_change.
         - Deselect those tools while checking.
-    - Recursivly check all layers from final_selected to ktc If not selected
+    - Recursivly check all layers from final_selected to kambium If not selected
         - Add to ordered list?
         - Select all tools in ordered list one by one.
 
@@ -274,19 +274,19 @@ final_selected
 
 
 # To try to keep terms apart:
-Inheritance: tool <- inheriting_tool <- toolchanger <- tool <-  inheriting_tool <- toolchanger <- ktc
+Inheritance: tool <- inheriting_tool <- toolchanger <- tool <-  inheriting_tool <- toolchanger <- kambium
 - Add T# macros if option (default) is True. Do trough adding a gcodemacro object and rename any existing. Maybe renaming to random number, recursive until not already existing.
-Each tool has a id (name) (ktc_tool name) and a nr.
+Each tool has a id (name) (kmb_tool name) and a nr.
 
 # Select: Tool is selected and loaded for use, be it a physical or a virtual on physical.
-    When a child tool is selected it will be active on it's toolchanger and on ktc while the parent only on it's toolchanger.
+    When a child tool is selected it will be active on it's toolchanger and on kambium while the parent only on it's toolchanger.
 # Deselect: Tool is deselected and unloaded, be it a physical or a virtual on physical.
 
 ## TESTS TO DO
 - Check if it selects previous tool for deselecting a tool that needs tool selected.
 - If T0 -> T11 -> Deselect_all should: Deselect T11, select T20, deselect T0, deselect T20.
 
-class ktc_MeanLayerTime:
+class kambium_MeanLayerTime:
     def __init__(self, printer):
         # Run before toolchange to set time like in StandbyToolTimer.
         # Save time for last 5 (except for first) layers
@@ -299,9 +299,9 @@ class ktc_MeanLayerTime:
 
 
 - Extruder -> heater_collection (HeaterCollectionWrapper)
-- Add context as constants that are inherited. Add a ktc._run_gcode_from_context()
-- Combine KTC_SET_STATUS with TOOL and TOOLCHANGER
-- Add Tn in addition to KTC_Tn
+- Add context as constants that are inherited. Add a kambium._run_gcode_from_context()
+- Combine KMB_SET_STATUS with TOOL and TOOLCHANGER
+- Add Tn in addition to KMB_Tn
 
 - Idea for preprocessing to get time of toolchange is using a module that has a opiton named time before ToolChange.
     - CMD in GCODE before waiting for bed to reach temperature.

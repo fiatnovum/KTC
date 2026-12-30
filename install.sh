@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# KTC - Klipper Tool Changer code (v.2)
+# Kambium - Tool Changer for Klipper
 # Installation script
 #
 # Copyright (C) 2023  Andrei Ignat <andrei@ignat.se>
@@ -195,7 +195,7 @@ install_update_manager() {
     log_header "Adding update manager to moonraker.conf"
     dest=${KLIPPER_CONFIG_HOME}/moonraker.conf
     if test -f "$dest"; then
-        already_included=$(grep -c "\[update_manager KTC\]" ${dest} || true)
+        already_included=$(grep -c "\[update_manager Kambium\]" ${dest} || true)
         if [ "${already_included}" -eq 0 ]; then
             # Backup the original  moonraker.conf file
             next_dest="$(nextfilename $dest)"
@@ -205,7 +205,7 @@ install_update_manager() {
             # Add the configuration to moonraker.conf
             echo "" >> "${dest}"    # Add a blank line
             echo "" >> "${dest}"    # Add a blank line
-            echo -e "[update_manager KTC]" >> "${dest}"    # Add the section header
+            echo -e "[update_manager kambium]" >> "${dest}"    # Add the section header
             echo -e "type: git_repo" >> "${dest}"
             echo -e "path: ${REPO_DIR}" >> "${dest}"
             echo -e "origin: https://github.com/fiatnovum/Kambium.git" >> "${dest}"
@@ -215,7 +215,7 @@ install_update_manager() {
 
             restart_moonraker
         else
-            log_error "[update_manager KTC] already exists in moonraker.conf - skipping installing it there"
+            log_error "[update_manager kambium] already exists in moonraker.conf - skipping installing it there"
         fi
     else
         log_error "moonraker.conf not found!"
@@ -227,25 +227,25 @@ install_update_manager() {
 # 
 install_klipper_config() {
 
-    if [ ! -d "${KLIPPER_CONFIG_HOME}/ktc" ]; then
-        log_info "Creating the ${KLIPPER_CONFIG_HOME}/ktc directory"
-        mkdir ${KLIPPER_CONFIG_HOME}/ktc
+    if [ ! -d "${KLIPPER_CONFIG_HOME}/kambium" ]; then
+        log_info "Creating the ${KLIPPER_CONFIG_HOME}/kambium directory"
+        mkdir ${KLIPPER_CONFIG_HOME}/kambium
     else
-        log_error "ktc directory already exists in ${KLIPPER_CONFIG_HOME} - skipping creating it"
+        log_error "kambium directory already exists in ${KLIPPER_CONFIG_HOME} - skipping creating it"
     fi
 
-    if [ ! -d "${KLIPPER_CONFIG_HOME}/ktc/base" ]; then
-        log_info "Copying base macros to ${KLIPPER_CONFIG_HOME}/ktc"
-        cp -r ${REPO_DIR}/macros/base ${KLIPPER_CONFIG_HOME}/ktc
+    if [ ! -d "${KLIPPER_CONFIG_HOME}/kambium/base" ]; then
+        log_info "Copying base macros to ${KLIPPER_CONFIG_HOME}/kambium"
+        cp -r ${REPO_DIR}/macros/base ${KLIPPER_CONFIG_HOME}/kambium
     else
-        log_error "Base macros already exists in ${KLIPPER_CONFIG_HOME}/ktc/base - skipping copying it there"
+        log_error "Base macros already exists in ${KLIPPER_CONFIG_HOME}/kambium/base - skipping copying it there"
     fi
 
-    if [ ! -d "${KLIPPER_CONFIG_HOME}/ktc/optional_rrf_compability" ]; then
-        log_info "Copying optional_rrf_compability macros to ${KLIPPER_CONFIG_HOME}/ktc"
-        cp -r ${REPO_DIR}/macros/optional_rrf_compability ${KLIPPER_CONFIG_HOME}/ktc
+    if [ ! -d "${KLIPPER_CONFIG_HOME}/kambium/optional_rrf_compability" ]; then
+        log_info "Copying optional_rrf_compability macros to ${KLIPPER_CONFIG_HOME}/kambium"
+        cp -r ${REPO_DIR}/macros/optional_rrf_compability ${KLIPPER_CONFIG_HOME}/kambium
     else
-        log_error "Optional RRF compability macros already exists in ${KLIPPER_CONFIG_HOME}/ktc/optional_rrf_compability - skipping copying it there"
+        log_error "Optional RRF compability macros already exists in ${KLIPPER_CONFIG_HOME}/kambium/optional_rrf_compability - skipping copying it there"
     fi
 
     # Restart Klipper
@@ -286,11 +286,11 @@ check_klipper
 # Check that the home directories are valid
 verify_home_dirs
 
-# Check if KTC is already installed (update mode)
+# Check if Kambium is already installed (update mode)
 IS_UPDATE=0
-if [ -f "${KLIPPER_CONFIG_HOME}/moonraker.conf" ] && grep -q "\[update_manager KTC\]" "${KLIPPER_CONFIG_HOME}/moonraker.conf"; then
+if [ -f "${KLIPPER_CONFIG_HOME}/moonraker.conf" ] && grep -q "\[update_manager Kambium\]" "${KLIPPER_CONFIG_HOME}/moonraker.conf"; then
     IS_UPDATE=1
-elif [ -d "${KLIPPER_CONFIG_HOME}/ktc" ]; then
+elif [ -d "${KLIPPER_CONFIG_HOME}/kambium" ]; then
     IS_UPDATE=1
 fi
 
@@ -329,20 +329,20 @@ log_blank
 log_blank
 log_blank
 log_blank
-log_header "                     KTC"
-log_header "   Klipper Tool Changer code (v2)"
+log_header "                     Kambium"
+log_header "   Tool Changer for Klipper"
 log_blank
 log_blank
 
 if [ "${IS_UPDATE}" -eq 1 ]; then
-    log_important "KTC update detected. Updating extensions and configuration..."
+    log_important "Kambium update detected. Updating extensions and configuration..."
 else
-    log_important "KTC is used to facilitate toolchanging under Klipper."
+    log_important "Kambium is used to facilitate toolchanging under Klipper."
     log_blank
     log_info "Usage: $0 [-k <klipper_home_dir>] [-c <klipper_config_dir>] [-m <moonraker_home_dir>] [-y]"
     log_blank
     log_blank
-    log_important "This script will install the KTC extensions and macros."
+    log_important "This script will install the Kambium extensions and macros."
     log_important "It will add the base configuration in printer.cfg and moonraker.conf."
     log_blank
     yn=$(prompt_yn "Do you want to continue?")
@@ -351,7 +351,7 @@ else
         y)
             ;;
         n)
-            log_info "You can run this script again later to install KTC."
+            log_info "You can run this script again later to install Kambium."
             log_blank
             exit 0
             ;;
@@ -369,4 +369,4 @@ install_klipper_config
 
 log_blank
 log_blank
-log_important "KTC is now installed. Settings can be found in the printer.cfg file."
+log_important "Kambium is now installed. Settings can be found in the printer.cfg file."

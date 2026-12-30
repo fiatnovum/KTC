@@ -1,4 +1,4 @@
-# KTC - Klipper Tool Changer code (v.2)
+# Kambium - Tool Changer for Klipper
 # Tool module, for each tool.
 #
 # Copyright (C) 2024 Andrei Ignat <andrei@ignat.se>
@@ -8,13 +8,13 @@
 
 from __future__ import annotations
 import typing, operator
-from .ktc_base import (     # pylint: disable=relative-beyond-top-level
-    KtcBaseToolClass,
-    KtcConstantsClass,
-    KtcBaseChangerClass,
+from .kmb_base import (     # pylint: disable=relative-beyond-top-level
+    KambiumBaseToolClass,
+    KambiumConstantsClass,
+    KambiumBaseChangerClass,
 )
-from .ktc_heater import HeaterStateType, KtcHeaterSettings   # pylint: disable=relative-beyond-top-level
-from .ktc_safety import KtcSwitchSensor   # pylint: disable=relative-beyond-top-level
+from .kmb_heater import HeaterStateType, KambiumHeaterSettings   # pylint: disable=relative-beyond-top-level
+from .kmb_safety import KambiumSwitchSensor   # pylint: disable=relative-beyond-top-level
 
 # Only import these modules in Dev environment. Consult Dev_doc.md for more info.
 if typing.TYPE_CHECKING:
@@ -24,9 +24,9 @@ if typing.TYPE_CHECKING:
     except (ImportError, ValueError):
         from ...klipper.klippy import configfile
         from ...klipper.klippy.extras import gcode_macro as klippy_gcode_macro
-    from . import ktc_toolchanger
+    from . import kmb_toolchanger
 
-class KtcTool(KtcBaseToolClass, KtcConstantsClass):
+class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
     """Class for a single tool in the toolchanger"""
 
     def __init__(self, config: "configfile.ConfigWrapper"):
@@ -40,29 +40,29 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
             )
 
         ##### Tool Number #####
-        # Will be added to the ktc.tools_by_number dict in ktc._config_tools()
+        # Will be added to the kmb.tools_by_number dict in kambium._config_tools()
         self.number = config.getint("tool_number", None)  # type: ignore
 
         ##### Toolchanger #####
-        # If none, then the default toolchanger will be set in ktc._config_default_toolchanger()
+        # If none, then the default toolchanger will be set in kambium._config_default_toolchanger()
         toolchanger_name = config.get("toolchanger", None)  # type: ignore # None is default.
         if toolchanger_name is not None:
             self.toolchanger = typing.cast(  # type: ignore
-                "ktc_toolchanger.KtcToolchanger",
-                self.printer.load_object(config, "ktc_toolchanger " + toolchanger_name),
+                "kmb_toolchanger.KambiumToolchanger",
+                self.printer.load_object(config, "kmb_toolchanger " + toolchanger_name),
             )
 
         # Extended tool safety sensors (per-toolhead)
         # Must register with buttons during __init__ before MCU connects and builds config
         if self.tool_present_pin:
-            self.tool_present_sensor = KtcSwitchSensor(
+            self.tool_present_sensor = KambiumSwitchSensor(
                 self.printer,
                 config,
                 self.tool_present_pin,
                 callback=self._handle_tool_present_change,
             )
         if self.dock_pin:
-            self.dock_sensor = KtcSwitchSensor(
+            self.dock_sensor = KambiumSwitchSensor(
                 self.printer,
                 config,
                 self.dock_pin,
@@ -75,18 +75,18 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
             tc_safety._handle_sensor_change(eventtime, state, tool=self)
 
     @property
-    def toolchanger(self) -> "ktc_toolchanger.KtcToolchanger":
+    def toolchanger(self) -> "kmb_toolchanger.KambiumToolchanger":
         return self._toolchanger
 
     @toolchanger.setter
     def toolchanger(self, value):
-        if value is not None and not isinstance(value, KtcBaseChangerClass):
-            raise ValueError("Toolchanger must be a KtcToolchanger object.")
+        if value is not None and not isinstance(value, KambiumBaseChangerClass):
+            raise ValueError("Toolchanger must be a KambiumToolchanger object.")
         self._toolchanger = value  # type: ignore
 
-    @KtcBaseToolClass.state.setter
+    @KambiumBaseToolClass.state.setter
     def state(self, value):
-        super(KtcTool, type(self)).state.fset(self, value) # type: ignore
+        super(KambiumTool, type(self)).state.fset(self, value) # type: ignore
 
     def configure_inherited_params(self):
         # If this is TOOL_NONE or TOOL_UNKNOWN.
@@ -103,25 +103,25 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
             for heater_string in heaters:
                 if heater_string == "":
                     continue
-                heater_settings = KtcHeaterSettings.from_string(heater_string)
+                heater_settings = KambiumHeaterSettings.from_string(heater_string)
                 self.extruder.heaters.append(heater_settings)
                 # Initialize the heater if first time used.
-                if heater_settings.name not in self._ktc.all_heaters:
-                    self._ktc.all_heaters[heater_settings.name] = (
+                if heater_settings.name not in self._kambium.all_heaters:
+                    self._kambium.all_heaters[heater_settings.name] = (
                         self.printer.load_object(
-                        self.config, "ktc_heater " + heater_settings.name)
+                        self.config, "kmb_heater " + heater_settings.name)
                     )
 
         # Extended tool safety sensors fallback
         if self.tool_present_pin and self.tool_present_sensor is None:
-            self.tool_present_sensor = KtcSwitchSensor(
+            self.tool_present_sensor = KambiumSwitchSensor(
                 self.printer,
                 self.config,
                 self.tool_present_pin,
                 callback=self._handle_tool_present_change,
             )
         if self.dock_pin and self.dock_sensor is None:
-            self.dock_sensor = KtcSwitchSensor(
+            self.dock_sensor = KambiumSwitchSensor(
                 self.printer,
                 self.config,
                 self.dock_pin,
@@ -130,17 +130,17 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
         self.state = self.StateType.CONFIGURED
 
     def cmd_SelectTool(self, gcmd): # pylint: disable=invalid-name, unused-argument
-        self.log.trace("KTC Tool " + str(self.number) + " Selected.")
+        self.log.trace("Kambium Tool " + str(self.number) + " Selected.")
         self.run_with_profile(self.select, final_selected=True)
 
     def select(self, final_selected=False):
         self.state = self.StateType.SELECTING
         try:
-            self.log.always("KTC Tool %s Selecting." % self.name)
-            at = self._ktc.active_tool
+            self.log.always("Kambium Tool %s Selecting." % self.name)
+            at = self._kambium.active_tool
 
             # Check if homed
-            self._ktc.confirm_ready_for_toolchange(self)
+            self._kambium.confirm_ready_for_toolchange(self)
 
             # None of this is needed if this is not the final tool.
             if final_selected:
@@ -161,7 +161,7 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
                     self.set_heaters(heater_state=HeaterStateType.ACTIVE)
 
                 # Put all other active heaters in standby.
-                for heater in ( heater for heater in self._ktc.all_heaters.values()
+                for heater in ( heater for heater in self._kambium.all_heaters.values()
                                 if heater.state == HeaterStateType.ACTIVE
                                 and heater.name not in self.extruder.heater_names()):
                     heater.state = HeaterStateType.STANDBY
@@ -206,7 +206,7 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
             try:
                 self.state = self.StateType.SELECTING
                 self.toolchanger.state = self.toolchanger.StateType.CHANGING
-                self._ktc.state = self.StateType.CHANGING
+                self._kambium.state = self.StateType.CHANGING
                 self.run_gcode_template("_tool_select_gcode")
                 # Check that the gcode has changed the state.
             except Exception as e:
@@ -215,7 +215,7 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
                 raise self.config.error(
                     ("tool_select_gcode has not changed the state while running "
                     + "code in tool_select_gcode. Use for example "
-                    + "'KTC_SET_STATE TOOL={myself.name} STATE=SELECTED' to "
+                    + "'KMB_SET_STATE TOOL={myself.name} STATE=SELECTED' to "
                     + "indicate it is selected successfully. Or ERROR if it failed.")
                 )
             elif self.state == self.StateType.ERROR:
@@ -235,10 +235,10 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
                         "SET_FAN_SPEED FAN="
                         + fan[0]
                         + " SPEED="
-                        + str(self._ktc.saved_fan_speed * float(fan[1]))
+                        + str(self._kambium.saved_fan_speed * float(fan[1]))
                     )
 
-                self._ktc.active_tool = self
+                self._kambium.active_tool = self
                 self.log.track_tool_selected_start(self)
                 self.state = self.StateType.ACTIVE
                 if self.toolchanger:
@@ -247,9 +247,9 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
             self.log.tool_stats[self.name].selects_completed += 1
 
         except Exception as e:
-            self.log.always("KTC Tool %s failed to select: %s" % (self.name, str(e)))
+            self.log.always("Kambium Tool %s failed to select: %s" % (self.name, str(e)))
             self.state = self.StateType.ERROR
-            self._ktc.state = self.StateType.ERROR
+            self._kambium.state = self.StateType.ERROR
             raise e from e
         finally:
             self.log.track_tool_selecting_end(self)
@@ -260,13 +260,13 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
         self.state = self.StateType.DESELECTING
         if self.toolchanger:
             self.toolchanger.state = self.toolchanger.StateType.CHANGING
-        self._ktc.state = self.StateType.CHANGING
+        self._kambium.state = self.StateType.CHANGING
         if self.toolchanger and getattr(self.toolchanger, "safety", None):
             self.toolchanger.safety.begin_toolchange()
             self.toolchanger.safety.set_mounted_by_machine(False)
         try:
             # Check if homed
-            self._ktc.confirm_ready_for_toolchange(self)
+            self._kambium.confirm_ready_for_toolchange(self)
 
             self.log.track_tool_selected_end(self)
             self.log.track_tool_deselecting_start(self)
@@ -275,7 +275,7 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
             self.extruder.state = HeaterStateType.STANDBY
 
             # Turn off fan if has a fan.
-            self._ktc.tool_fan_speed_set(self, 0)
+            self._kambium.tool_fan_speed_set(self, 0)
 
             # Check if toolchanger is not topmost and
             # parent tool must be selected on deselect and
@@ -299,7 +299,7 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
                 raise self.config.error(
                     ("tool_deselect_gcode has not changed the state while running "
                     + "code in tool_select_gcode. Use for example "
-                    + "'KTC_SET_STATE TOOL={myself.name} STATE=SELECTED' to "
+                    + "'KMB_SET_STATE TOOL={myself.name} STATE=SELECTED' to "
                     + "indicate it is selected successfully. Or ERROR if it failed.")
                 )
             elif self.state == self.StateType.ERROR:
@@ -307,7 +307,7 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
                     ("tool_select_gcode has changed the state to ERROR while running.")
                 )
 
-            self._ktc.active_tool = self.TOOL_NONE  # Dropoff successfull
+            self._kambium.active_tool = self.TOOL_NONE  # Dropoff successfull
             if self.toolchanger:
                 self.toolchanger.selected_tool = self.toolchanger.TOOL_NONE
             self.log.track_tool_deselecting_end(
@@ -320,11 +320,11 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
 
             if self.toolchanger:
                 self.toolchanger.state = self.toolchanger.StateType.READY
-            self._ktc.state = self.StateType.READY
+            self._kambium.state = self.StateType.READY
         except Exception as e:
-            self.log.always("KTC Tool %s failed to deselect: %s" % (self.name, str(e)))
+            self.log.always("Kambium Tool %s failed to deselect: %s" % (self.name, str(e)))
             self.state = self.StateType.ERROR
-            self._ktc.state = self.StateType.ERROR
+            self._kambium.state = self.StateType.ERROR
             if self.toolchanger:
                 self.toolchanger.state = self.toolchanger.StateType.ERROR
             raise e from e
@@ -333,14 +333,14 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
                 self.toolchanger.safety.end_toolchange()
 
     def _get_list_from_tool_traversal_conditional(
-        self, start_tool: KtcBaseToolClass, param: str,
-        value, condition = operator.eq) -> typing.List[KtcTool]:
+        self, start_tool: KambiumBaseToolClass, param: str,
+        value, condition = operator.eq) -> typing.List[KambiumTool]:
         return_list = []
 
         if start_tool in (
             self.TOOL_NONE,
             self.TOOL_UNKNOWN,
-            self._ktc,
+            self._kambium,
             None
         ):
             return return_list
@@ -359,11 +359,11 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
     def set_heaters(self, **kwargs) -> None:
         if len(self.extruder.heaters) < 1:
             self.log.debug(
-                "set_heater: KTC Tool %s has no heaters! Nothing to do." % self.name
+                "set_heater: Kambium Tool %s has no heaters! Nothing to do." % self.name
             )
             return None
 
-        self.log.trace(f"set_heater: KTC Tool {self.name} heater is at begining " +
+        self.log.trace(f"set_heater: Kambium Tool {self.name} heater is at begining " +
                        f"{self.extruder.state}. {self.extruder.active_temp}*C, " +
                        f"{self.extruder.standby_temp}*C")
 
@@ -371,7 +371,7 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
         ex = self.extruder
 
         if self in self.INVALID_TOOLS:
-            self.log.always("KTC Tool %s is not a valid tool to set heaters for." % self.name)
+            self.log.always("Kambium Tool %s is not a valid tool to set heaters for." % self.name)
             return
 
         for i in kwargs:    # pylint: disable=consider-using-dict-items
@@ -395,7 +395,7 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
         if ex.state == HeaterStateType.STANDBY and changing_timer:
             self.log.trace("ex.state == HeaterStateType.STANDBY and changing_timer.")
             for hs in ex.heaters:
-                ht = self._ktc.all_heaters[hs.name]
+                ht = self._kambium.all_heaters[hs.name]
                 if ht.timer_heater_standby_to_powerdown_delay.counting_down:
                     ht.timer_heater_standby_to_powerdown_delay.set_timer(
                         ex.standby_to_powerdown_delay)
@@ -406,8 +406,8 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
     def get_status(self, eventtime=None):  # pylint: disable=unused-argument
         offset = self.offset if self.offset is not None else [0.0, 0.0, 0.0]
         global_offset = (
-            self._ktc.global_offset
-            if (self._ktc is not None and getattr(self._ktc, "global_offset", None) is not None)
+            self._kambium.global_offset
+            if (self._kambium is not None and getattr(self._kambium, "global_offset", None) is not None)
             else [0.0, 0.0, 0.0]
         )
         toolchanger_name = self.toolchanger.name if getattr(self, "toolchanger", None) is not None else ""
@@ -432,7 +432,7 @@ class KtcTool(KtcBaseToolClass, KtcConstantsClass):
         return status
 
     ###########################################
-    # Dataclassess for KtcTool
+    # Dataclassess for KambiumTool
     ###########################################
 def load_config_prefix(config):
-    return KtcTool(config)
+    return KambiumTool(config)

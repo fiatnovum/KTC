@@ -1,5 +1,5 @@
-# KTC Test Harness and Mock Environment
-# Simulated Klipper environment for KTC unit and integration testing
+# Kambium Test Harness and Mock Environment
+# Simulated Klipper environment for Kambium unit and integration testing
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 
@@ -604,7 +604,7 @@ class PrinterFanGeneric:
 
 
 # ---------------------------------------------------------------------------
-# Dynamic module injection into sys.modules so KTC imports succeed cleanly
+# Dynamic module injection into sys.modules so Kambium imports succeed cleanly
 # ---------------------------------------------------------------------------
 
 def install_klippy_mocks() -> None:
@@ -699,7 +699,7 @@ class TestPrinter:
 
     def __init__(self, temp_dir: str) -> None:
         self.temp_dir = temp_dir
-        self.log_file = os.path.join(temp_dir, "ktc_test.log")
+        self.log_file = os.path.join(temp_dir, "kambium_test.log")
         self.start_args = {"log_file": self.log_file}
 
         self.reactor = Reactor()
@@ -762,9 +762,9 @@ class TestPrinter:
             return self.objects[name]
         if default is not ...:
             return default
-        if name == "ktc_log":
-            cfg = TestConfigWrapper(self, "ktc_log", {"logfile_level": "-1"})
-            return self.load_object(cfg, "ktc_log")
+        if name == "kmb_log":
+            cfg = TestConfigWrapper(self, "kmb_log", {"logfile_level": "-1"})
+            return self.load_object(cfg, "kmb_log")
         raise KeyError(f"Printer object '{name}' not found")
 
     def lookup_objects(self, prefix: str = "") -> List[Tuple[str, Any]]:
@@ -782,18 +782,18 @@ class TestPrinter:
             return self.pins
         elif name == "gcode_macro":
             return self.gcode_macro
-        elif name == "ktc_log":
-            from klippy.extras.ktc_log import KtcLog
+        elif name == "kmb_log":
+            from klippy.extras.kmb_log import KambiumLog
             log_cfg = config
-            if not config.has_section("ktc_log"):
-                log_cfg = TestConfigWrapper(self, "ktc_log", {"logfile_level": "-1"})
-            log_obj = KtcLog(log_cfg)
-            self.objects["ktc_log"] = log_obj
+            if not config.has_section("kmb_log"):
+                log_cfg = TestConfigWrapper(self, "kmb_log", {"logfile_level": "-1"})
+            log_obj = KambiumLog(log_cfg)
+            self.objects["kmb_log"] = log_obj
             return log_obj
-        elif name == "ktc_persisting":
-            from klippy.extras.ktc_persisting import KtcPersisting
-            p_obj = KtcPersisting(config)
-            self.objects["ktc_persisting"] = p_obj
+        elif name == "kmb_persisting":
+            from klippy.extras.kmb_persisting import KambiumPersisting
+            p_obj = KambiumPersisting(config)
+            self.objects["kmb_persisting"] = p_obj
             return p_obj
         elif name == "gcode_move":
             from unittest.mock import MagicMock
@@ -801,12 +801,12 @@ class TestPrinter:
             gmove.get_status.return_value = {"position": [0.0, 0.0, 0.0, 0.0]}
             self.objects["gcode_move"] = gmove
             return gmove
-        elif name.startswith("ktc_tool "):
+        elif name.startswith("kmb_tool "):
             if not self.file_config.has_section(name):
                 return None
-            from klippy.extras.ktc_tool import KtcTool
+            from klippy.extras.kmb_tool import KambiumTool
             t_cfg = TestConfigWrapper(self, name, self.file_config.get_section(name), self.file_config)
-            tool = KtcTool(t_cfg)
+            tool = KambiumTool(t_cfg)
             self.objects[name] = tool
             return tool
         elif name.startswith("fan_generic "):
@@ -821,29 +821,29 @@ class TestPrinter:
         return mock_obj
 
 
-class KtcTestHarness:
-    """Comprehensive test harness for setting up KTC test scenarios."""
+class KambiumTestHarness:
+    """Comprehensive test harness for setting up Kambium test scenarios."""
 
     def __init__(self, raw_config: Optional[Dict[str, Dict[str, Any]]] = None) -> None:
-        self.temp_dir = tempfile.mkdtemp(prefix="ktc_test_")
+        self.temp_dir = tempfile.mkdtemp(prefix="kambium_test_")
         self.printer = TestPrinter(self.temp_dir)
         self.file_config = MockConfigFile(raw_config or {})
         self._setup_default_configs()
 
     def _setup_default_configs(self) -> None:
-        if not self.file_config.has_section("ktc"):
-            self.file_config.sections["ktc"] = {
+        if not self.file_config.has_section("kmb"):
+            self.file_config.sections["kmb"] = {
                 "default_toolchanger": "toolchanger",
                 "propagate_state": "True",
             }
-        if not self.file_config.has_section("ktc_log"):
-            self.file_config.sections["ktc_log"] = {
+        if not self.file_config.has_section("kmb_log"):
+            self.file_config.sections["kmb_log"] = {
                 "log_level": "3",
                 "logfile_level": "-1",
             }
-        if not self.file_config.has_section("ktc_persisting"):
-            var_file = os.path.join(self.temp_dir, "ktc_variables.cfg")
-            self.file_config.sections["ktc_persisting"] = {
+        if not self.file_config.has_section("kmb_persisting"):
+            var_file = os.path.join(self.temp_dir, "kambium_variables.cfg")
+            self.file_config.sections["kmb_persisting"] = {
                 "filename": var_file,
             }
 
@@ -851,52 +851,52 @@ class KtcTestHarness:
         section = self.file_config.get_section(section_name)
         return TestConfigWrapper(self.printer, section_name, section, self.file_config)
 
-    def load_ktc_stack(
+    def load_kambium_stack(
         self,
         num_tools: int = 2,
         has_heaters: bool = True,
         has_fans: bool = False,
     ) -> Any:
-        from klippy.extras.ktc import Ktc
-        from klippy.extras.ktc_toolchanger import KtcToolchanger
-        from klippy.extras.ktc_tool import KtcTool
-        from klippy.extras.ktc_heater import KtcHeater
-        from klippy.extras.ktc_log import KtcLog
-        from klippy.extras.ktc_persisting import KtcPersisting
+        from klippy.extras.kmb import Kambium
+        from klippy.extras.kmb_toolchanger import KambiumToolchanger
+        from klippy.extras.kmb_tool import KambiumTool
+        from klippy.extras.kmb_heater import KambiumHeater
+        from klippy.extras.kmb_log import KambiumLog
+        from klippy.extras.kmb_persisting import KambiumPersisting
 
-        log_cfg = self.get_config_wrapper("ktc_log")
-        self.printer.load_object(log_cfg, "ktc_log")
+        log_cfg = self.get_config_wrapper("kmb_log")
+        self.printer.load_object(log_cfg, "kmb_log")
 
-        pers_cfg = self.get_config_wrapper("ktc_persisting")
-        self.printer.load_object(pers_cfg, "ktc_persisting")
+        pers_cfg = self.get_config_wrapper("kmb_persisting")
+        self.printer.load_object(pers_cfg, "kmb_persisting")
 
-        if not any(s.startswith("ktc_toolchanger") for s in self.file_config.sections):
-            self.file_config.sections["ktc_toolchanger toolchanger"] = {
+        if not any(s.startswith("kmb_toolchanger") for s in self.file_config.sections):
+            self.file_config.sections["kmb_toolchanger toolchanger"] = {
                 "init_mode": "MANUAL",
                 "init_order": "INDEPENDENT",
             }
-            tc_cfg = self.get_config_wrapper("ktc_toolchanger toolchanger")
-            tc = KtcToolchanger(tc_cfg)
-            self.printer.add_object("ktc_toolchanger toolchanger", tc)
+            tc_cfg = self.get_config_wrapper("kmb_toolchanger toolchanger")
+            tc = KambiumToolchanger(tc_cfg)
+            self.printer.add_object("kmb_toolchanger toolchanger", tc)
 
         tools = []
         for i in range(num_tools):
-            sec_name = f"ktc_tool {i}"
+            sec_name = f"kmb_tool {i}"
             if not self.file_config.has_section(sec_name):
                 t_dict: Dict[str, Any] = {
                     "tool_number": str(i),
                     "toolchanger": "toolchanger",
-                    "tool_select_gcode": "KTC_SET_STATE TOOL={myself.name} STATE=SELECTED",
-                    "tool_deselect_gcode": "KTC_SET_STATE TOOL={myself.name} STATE=READY",
+                    "tool_select_gcode": "KMB_SET_STATE TOOL={myself.name} STATE=SELECTED",
+                    "tool_deselect_gcode": "KMB_SET_STATE TOOL={myself.name} STATE=READY",
                 }
                 if has_heaters:
                     heater_name = f"extruder{i}" if i > 0 else "extruder"
                     t_dict["heater"] = heater_name
                     k_heater = self.printer.heaters.add_heater(heater_name)
                     self.printer.add_object(heater_name, k_heater)
-                    h_cfg = self.get_config_wrapper(f"ktc_heater {heater_name}")
-                    h_obj = KtcHeater(h_cfg)
-                    self.printer.add_object(f"ktc_heater {heater_name}", h_obj)
+                    h_cfg = self.get_config_wrapper(f"kmb_heater {heater_name}")
+                    h_obj = KambiumHeater(h_cfg)
+                    self.printer.add_object(f"kmb_heater {heater_name}", h_obj)
                 if has_fans:
                     fan_name = f"fan{i}"
                     t_dict["fans"] = fan_name
@@ -905,15 +905,15 @@ class KtcTestHarness:
                 self.file_config.sections[sec_name] = t_dict
 
             t_cfg = self.get_config_wrapper(sec_name)
-            tool = KtcTool(t_cfg)
+            tool = KambiumTool(t_cfg)
             self.printer.add_object(sec_name, tool)
             tools.append(tool)
 
-        ktc_cfg = self.get_config_wrapper("ktc")
-        ktc = Ktc(ktc_cfg)
-        self.printer.add_object("ktc", ktc)
+        kmb_cfg = self.get_config_wrapper("kmb")
+        kambium = Kambium(kmb_cfg)
+        self.printer.add_object("kmb", kambium)
 
-        return ktc
+        return kambium
 
     def connect_and_ready(self) -> None:
         self.printer.send_event("klippy:connect")
@@ -926,14 +926,14 @@ class KtcTestHarness:
         self.printer.reactor.advance_time(seconds)
 
     def cleanup(self) -> None:
-        log_obj = self.printer.lookup_object("ktc_log", None)
+        log_obj = self.printer.lookup_object("kmb_log", None)
         if log_obj is not None and getattr(log_obj, "queue_listener", None):
             try:
                 log_obj.queue_listener.stop()
             except Exception:
                 pass
         import logging
-        logger = logging.getLogger("ktc")
+        logger = logging.getLogger("kmb")
         for h in list(logger.handlers):
             logger.removeHandler(h)
             try:
@@ -944,11 +944,11 @@ class KtcTestHarness:
             shutil.rmtree(self.temp_dir, ignore_errors=True)
 
 
-class KtcTestCase(unittest.TestCase):
+class KambiumTestCase(unittest.TestCase):
     """Base test case with automated harness lifecycle management."""
 
     def setUp(self) -> None:
-        self.harness = KtcTestHarness()
+        self.harness = KambiumTestHarness()
 
     def tearDown(self) -> None:
         self.harness.cleanup()

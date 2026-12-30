@@ -1,7 +1,7 @@
 # Nozzle alignment module for 3d kinematic probes.
 #
 # Convoluted Code History:
-# - Added to KTC V2 by Asher Edwards <asher@fiatnovum.com>
+# - Added to Kambium V2 by Asher Edwards <asher@fiatnovum.com>
 # - Further adapted in https://github.com/viesturz/klipper-toolchanger/blob/main/klipper/extras/tools_calibrate.py
 # - Originally sourced from https://github.com/ben5459/Klipper_ToolChanger/blob/master/probe_multi_axis.py, includes code by Kevin O'Connor <kevin@koconnor.net> and Martin Hierholzer <martin@hierholzer.info>
 # - Ben5459 forked https://github.com/TypQxQ/Klipper_ToolChanger (KTCC V1)
@@ -19,9 +19,9 @@ import typing
 
 from klippy import pins
 
-from .ktc_base import (
-    KtcBaseClass,
-    KtcConstantsClass,
+from .kmb_base import (
+    KambiumBaseClass,
+    KambiumConstantsClass,
 )
 
 if typing.TYPE_CHECKING:
@@ -29,7 +29,7 @@ if typing.TYPE_CHECKING:
         from klippy import configfile, gcode
     except (ImportError, ValueError):
         from ...klipper.klippy import configfile, gcode
-    from . import ktc, ktc_log, ktc_tool, ktc_persisting
+    from . import kmb, kmb_log, kmb_tool, kmb_persisting
 
 
 class Axis(enum.IntEnum):
@@ -57,13 +57,13 @@ position can be negative).
 """
 
 
-class KtcToolsCalibrate(KtcBaseClass, KtcConstantsClass):
+class KambiumToolsCalibrate(KambiumBaseClass, KambiumConstantsClass):
     def __init__(self, config: "configfile.ConfigWrapper"):
         super().__init__(config)
         self.printer = config.get_printer()
         self.name = config.get_name()
-        self.ktc: typing.Optional["ktc.Ktc"] = None
-        self.log: typing.Optional["ktc_log.KtcLog"] = None
+        self.kambium: typing.Optional["kmb.Kambium"] = None
+        self.log: typing.Optional["kmb_log.KambiumLog"] = None
 
         self.gcode_move = self.printer.load_object(config, "gcode_move")
         self.probe_multi_axis = PrinterProbeMultiAxis(
@@ -109,44 +109,44 @@ class KtcToolsCalibrate(KtcBaseClass, KtcConstantsClass):
         # Register commands
         self.gcode = self.printer.lookup_object("gcode")
 
-        # Standard KTC commands
+        # Standard Kambium commands
         self.gcode.register_command(
-            "KTC_TOOL_LOCATE_SENSOR",
-            self.cmd_KTC_TOOL_LOCATE_SENSOR,
-            desc=self.cmd_KTC_TOOL_LOCATE_SENSOR_help,
+            "KMB_TOOL_LOCATE_SENSOR",
+            self.cmd_KMB_TOOL_LOCATE_SENSOR,
+            desc=self.cmd_KMB_TOOL_LOCATE_SENSOR_help,
         )
         self.gcode.register_command(
-            "KTC_TOOL_CALIBRATE_OFFSET",
-            self.cmd_KTC_TOOL_CALIBRATE_OFFSET,
-            desc=self.cmd_KTC_TOOL_CALIBRATE_OFFSET_help,
+            "KMB_TOOL_CALIBRATE_OFFSET",
+            self.cmd_KMB_TOOL_CALIBRATE_OFFSET,
+            desc=self.cmd_KMB_TOOL_CALIBRATE_OFFSET_help,
         )
         self.gcode.register_command(
-            "KTC_TOOL_CALIBRATE_SAVE",
-            self.cmd_KTC_TOOL_CALIBRATE_SAVE,
-            desc=self.cmd_KTC_TOOL_CALIBRATE_SAVE_help,
+            "KMB_TOOL_CALIBRATE_SAVE",
+            self.cmd_KMB_TOOL_CALIBRATE_SAVE,
+            desc=self.cmd_KMB_TOOL_CALIBRATE_SAVE_help,
         )
         self.gcode.register_command(
-            "KTC_TOOL_CALIBRATE_QUERY",
-            self.cmd_KTC_TOOL_CALIBRATE_QUERY,
-            desc=self.cmd_KTC_TOOL_CALIBRATE_QUERY_help,
+            "KMB_TOOL_CALIBRATE_QUERY",
+            self.cmd_KMB_TOOL_CALIBRATE_QUERY,
+            desc=self.cmd_KMB_TOOL_CALIBRATE_QUERY_help,
         )
 
 
     def _handle_connect(self):
-        """Bind KTC core and KtcLog once all printer objects are initialized."""
+        """Bind Kambium core and KambiumLog once all printer objects are initialized."""
         try:
             self.log = typing.cast(
-                "ktc_log.KtcLog", self.printer.lookup_object("ktc_log", None)
+                "kmb_log.KambiumLog", self.printer.lookup_object("kmb_log", None)
             )
         except Exception:
             self.log = None
 
         try:
-            self.ktc = typing.cast(
-                "ktc.Ktc", self.printer.lookup_object("ktc", None)
+            self.kambium = typing.cast(
+                "kmb.Kambium", self.printer.lookup_object("kmb", None)
             )
         except Exception:
-            self.ktc = None
+            self.kambium = None
 
     def log_debug(self, msg: str):
         if self.log is not None:
@@ -207,7 +207,7 @@ class KtcToolsCalibrate(KtcBaseClass, KtcConstantsClass):
         for direction, stats in self.probe_multi_axis.last_probe_stats.items():
             if stats.get("samples", 0) > 1:
                 self.log_always(
-                    "KTC Tools Calibrate: Probe repeatability (%s) - range: %.6f, stddev: %.6f, min: %.6f, max: %.6f (samples: %d)"
+                    "Kambium Tools Calibrate: Probe repeatability (%s) - range: %.6f, stddev: %.6f, min: %.6f, max: %.6f (samples: %d)"
                     % (
                         direction,
                         stats["range"],
@@ -243,7 +243,7 @@ class KtcToolsCalibrate(KtcBaseClass, KtcConstantsClass):
         start_pos = list(top_pos)
         start_pos[axis] -= offset * spread[axis]
         self.log_trace(
-            f"ktc_tools_calibrate: probe_xy({top_pos=}, {start_pos=}, {direction=})"
+            f"kmb_tools_calibrate: probe_xy({top_pos=}, {start_pos=}, {direction=})"
         )
         toolhead.manual_move(
             [None, None, top_pos[2] + self.lift_z], self.lift_speed
@@ -358,12 +358,12 @@ class KtcToolsCalibrate(KtcBaseClass, KtcConstantsClass):
         toolhead.set_position(position)
         return Position(center_x, center_y, center_z)
 
-    cmd_KTC_TOOL_LOCATE_SENSOR_help = (
+    cmd_KMB_TOOL_LOCATE_SENSOR_help = (
         "Locate the tool calibration sensor, use with tool 0 or reference tool."
         + "\n [AXIS=ALL|X|Y|Z] or [X=1] [Y=1] [Z=1]"
     )
 
-    def cmd_KTC_TOOL_LOCATE_SENSOR(self, gcmd: "gcode.GCodeCommand"):
+    def cmd_KMB_TOOL_LOCATE_SENSOR(self, gcmd: "gcode.GCodeCommand"):
         probe_x, probe_y, probe_z = self._parse_axes(gcmd)
         location = self.locate_sensor(
             gcmd, probe_x=probe_x, probe_y=probe_y, probe_z=probe_z
@@ -382,7 +382,7 @@ class KtcToolsCalibrate(KtcBaseClass, KtcConstantsClass):
                 location.z if probe_z else (self.config_sensor_z if self.config_sensor_z is not None else 0.0),
             )
         self.last_result = location
-        msg = "KTC Tools Calibrate: Sensor location at %.6f, %.6f, %.6f" % (
+        msg = "Kambium Tools Calibrate: Sensor location at %.6f, %.6f, %.6f" % (
             self.sensor_location[0],
             self.sensor_location[1],
             self.sensor_location[2],
@@ -390,15 +390,15 @@ class KtcToolsCalibrate(KtcBaseClass, KtcConstantsClass):
         self.log_always(msg)
         self._log_repeatability_stats()
 
-    cmd_KTC_TOOL_CALIBRATE_OFFSET_help = (
+    cmd_KMB_TOOL_CALIBRATE_OFFSET_help = (
         "Calibrate current tool offset relative to reference sensor location."
         + "\n [AXIS=ALL|X|Y|Z] or [X=1] [Y=1] [Z=1] [TOOL: Tool name | global] [T: Tool number] [SAVE=0|1]"
     )
 
-    def cmd_KTC_TOOL_CALIBRATE_OFFSET(self, gcmd: "gcode.GCodeCommand"):
+    def cmd_KMB_TOOL_CALIBRATE_OFFSET(self, gcmd: "gcode.GCodeCommand"):
         if not self.sensor_location:
             raise gcmd.error(
-                "No recorded sensor location, please run KTC_TOOL_LOCATE_SENSOR first or define sensor_x, sensor_y, sensor_z in config."
+                "No recorded sensor location, please run KMB_TOOL_LOCATE_SENSOR first or define sensor_x, sensor_y, sensor_z in config."
             )
         probe_x, probe_y, probe_z = self._parse_axes(gcmd)
         location = self.locate_sensor(
@@ -408,17 +408,17 @@ class KtcToolsCalibrate(KtcBaseClass, KtcConstantsClass):
 
         # Get existing offset for unprobed axes if available
         existing_offset = [0.0, 0.0, 0.0]
-        if self.ktc is not None:
+        if self.kambium is not None:
             tool_param = gcmd.get("TOOL", None)
             if tool_param is not None and tool_param.strip().lower() == "global":
-                if self.ktc.global_offset is not None:
-                    existing_offset = list(self.ktc.global_offset)
+                if self.kmb.global_offset is not None:
+                    existing_offset = list(self.kmb.global_offset)
             else:
                 target_tool = None
                 if tool_param is not None or gcmd.get("T", None) is not None:
-                    target_tool = self.ktc.get_tool_from_gcmd(gcmd)
+                    target_tool = self.kambium.get_tool_from_gcmd(gcmd)
                 else:
-                    target_tool = self.ktc.active_tool
+                    target_tool = self.kmb.active_tool
                 if (
                     target_tool
                     and target_tool != self.TOOL_UNKNOWN
@@ -444,7 +444,7 @@ class KtcToolsCalibrate(KtcBaseClass, KtcConstantsClass):
         )
         self.last_result = Position(offset_x, offset_y, offset_z)
 
-        msg = "KTC Tools Calibrate: Tool offset is %.6f, %.6f, %.6f" % (
+        msg = "Kambium Tools Calibrate: Tool offset is %.6f, %.6f, %.6f" % (
             self.last_result[0],
             self.last_result[1],
             self.last_result[2],
@@ -456,21 +456,21 @@ class KtcToolsCalibrate(KtcBaseClass, KtcConstantsClass):
         if save_param is not None and self.parse_bool(save_param):
             self.save_tool_offset(gcmd)
 
-    cmd_KTC_TOOL_CALIBRATE_SAVE_help = (
-        "Save tool offset calibration to KTC persistent storage or config."
+    cmd_KMB_TOOL_CALIBRATE_SAVE_help = (
+        "Save tool offset calibration to Kambium persistent storage or config."
         + "\n [TOOL: Tool name | global] or [T: Tool number]"
         + "\n [AXIS=ALL|X|Y|Z] or [X=1] [Y=1] [Z=1]"
         + "\n [SECTION: Config section] [ATTRIBUTE: Config attribute]"
         + "\n [MACRO: Macro name] [VARIABLE: Macro variable]"
     )
 
-    def cmd_KTC_TOOL_CALIBRATE_SAVE(self, gcmd: "gcode.GCodeCommand"):
+    def cmd_KMB_TOOL_CALIBRATE_SAVE(self, gcmd: "gcode.GCodeCommand"):
         self.save_tool_offset(gcmd)
 
     def save_tool_offset(self, gcmd: "gcode.GCodeCommand"):
         if not self.last_result:
             raise gcmd.error(
-                "No offset result, please run KTC_TOOL_CALIBRATE_OFFSET first"
+                "No offset result, please run KMB_TOOL_CALIBRATE_OFFSET first"
             )
 
         save_x, save_y, save_z = self._parse_axes(gcmd, default_all=False)
@@ -512,31 +512,31 @@ class KtcToolsCalibrate(KtcBaseClass, KtcConstantsClass):
             )
             return
 
-        # KTC native persistence & tool model integration
-        if self.ktc is not None:
+        # Kambium native persistence & tool model integration
+        if self.kambium is not None:
             tool_param = gcmd.get("TOOL", None)
             if tool_param is not None and tool_param.strip().lower() == "global":
-                if self.ktc.global_offset is None:
-                    self.ktc.global_offset = [0.0, 0.0, 0.0]
+                if self.kmb.global_offset is None:
+                    self.kmb.global_offset = [0.0, 0.0, 0.0]
                 else:
-                    self.ktc.global_offset = list(self.ktc.global_offset)
+                    self.kmb.global_offset = list(self.kmb.global_offset)
                 if save_x:
-                    self.ktc.global_offset[0] = round(self.last_result.x, 6)
+                    self.kmb.global_offset[0] = round(self.last_result.x, 6)
                 if save_y:
-                    self.ktc.global_offset[1] = round(self.last_result.y, 6)
+                    self.kmb.global_offset[1] = round(self.last_result.y, 6)
                 if save_z:
-                    self.ktc.global_offset[2] = round(self.last_result.z, 6)
-                self.ktc.persistent_state_set("global_offset", self.ktc.global_offset)
-                msg = f"KTC Global offset set to: {self.ktc.global_offset}"
+                    self.kmb.global_offset[2] = round(self.last_result.z, 6)
+                self.kambium.persistent_state_set("global_offset", self.kmb.global_offset)
+                msg = f"Kambium Global offset set to: {self.kmb.global_offset}"
                 self.log_always(msg)
                 return
 
             # Resolve target tool
-            target_tool: typing.Optional["ktc_tool.KtcTool"] = None
+            target_tool: typing.Optional["kmb_tool.KambiumTool"] = None
             if tool_param is not None or gcmd.get("T", None) is not None:
-                target_tool = self.ktc.get_tool_from_gcmd(gcmd)
+                target_tool = self.kambium.get_tool_from_gcmd(gcmd)
             else:
-                target_tool = self.ktc.active_tool
+                target_tool = self.kmb.active_tool
 
             if (
                 target_tool is None
@@ -562,19 +562,19 @@ class KtcToolsCalibrate(KtcBaseClass, KtcConstantsClass):
 
             target_tool.persistent_state_set("offset", target_tool.offset)
             self.last_calibrated_tool = target_tool.name
-            msg = f"KTC Tool {target_tool.name} offset set to: {target_tool.offset}"
+            msg = f"Kambium Tool {target_tool.name} offset set to: {target_tool.offset}"
             self.log_always(msg)
             return
 
         raise gcmd.error(
-            "KTC core is not loaded and no SECTION or MACRO parameter was specified."
+            "Kambium core is not loaded and no SECTION or MACRO parameter was specified."
         )
 
-    cmd_KTC_TOOL_CALIBRATE_QUERY_help = (
+    cmd_KMB_TOOL_CALIBRATE_QUERY_help = (
         "Return the state of calibration probe"
     )
 
-    def cmd_KTC_TOOL_CALIBRATE_QUERY(self, gcmd: "gcode.GCodeCommand"):
+    def cmd_KMB_TOOL_CALIBRATE_QUERY(self, gcmd: "gcode.GCodeCommand"):
         toolhead = self.printer.lookup_object("toolhead")
         print_time = toolhead.get_last_move_time()
         endstop_states = [
@@ -591,7 +591,7 @@ class KtcToolsCalibrate(KtcBaseClass, KtcConstantsClass):
 class PrinterProbeMultiAxis:
     def __init__(
         self,
-        tools_calibrate: KtcToolsCalibrate,
+        tools_calibrate: KambiumToolsCalibrate,
         config: "configfile.ConfigWrapper",
         mcu_probe_x: ProbeEndstopWrapper,
         mcu_probe_y: ProbeEndstopWrapper,
@@ -713,13 +713,13 @@ class PrinterProbeMultiAxis:
             raise self.printer.command_error("Wrong value for DIRECTION.")
 
         self.tools_calibrate.log_trace(
-            "ktc_tools_calibrate: run_probe direction = " + str(direction)
+            "kmb_tools_calibrate: run_probe direction = " + str(direction)
         )
 
         (axis, sense) = Directions[direction]
 
         self.tools_calibrate.log_trace(
-            "ktc_tools_calibrate: run_probe axis = %d, sense = %d" % (axis, sense)
+            "kmb_tools_calibrate: run_probe axis = %d, sense = %d" % (axis, sense)
         )
 
         lift_speed = self.get_lift_speed(gcmd)
@@ -744,7 +744,7 @@ class PrinterProbeMultiAxis:
             # Probe position
             pos = self._probe(speed, axis, sense, max_distance)
             self.tools_calibrate.log_trace(
-                f"ktc_tools_calibrate: run_probe result {probe_start=} {pos=}"
+                f"kmb_tools_calibrate: run_probe result {probe_start=} {pos=}"
             )
             positions.append(pos)
             # Check samples tolerance
@@ -829,4 +829,4 @@ class ProbeEndstopWrapper:
 
 
 def load_config(config: "configfile.ConfigWrapper"):
-    return KtcToolsCalibrate(config)
+    return KambiumToolsCalibrate(config)

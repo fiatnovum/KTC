@@ -1,4 +1,4 @@
-# Unit tests for ktc_persisting.py
+# Unit tests for kmb_persisting.py
 #
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
@@ -7,21 +7,21 @@ from __future__ import annotations
 import os
 import unittest
 
-from tests.harness import KtcTestCase
-from klippy.extras.ktc_persisting import KtcPersisting
+from tests.harness import KambiumTestCase
+from klippy.extras.kmb_persisting import KambiumPersisting
 
 
-class TestKtcPersisting(KtcTestCase):
+class TestKambiumPersisting(KambiumTestCase):
     """Test suite for persistent storage I/O and batch saving."""
 
     def setUp(self) -> None:
         super().setUp()
         self.var_path = os.path.join(self.harness.temp_dir, "test_variables.cfg")
-        self.harness.file_config.sections["ktc_persisting"] = {
+        self.harness.file_config.sections["kmb_persisting"] = {
             "filename": self.var_path,
         }
-        self.cfg = self.harness.get_config_wrapper("ktc_persisting")
-        self.persisting = KtcPersisting(self.cfg)
+        self.cfg = self.harness.get_config_wrapper("kmb_persisting")
+        self.persisting = KambiumPersisting(self.cfg)
 
     def test_file_creation(self) -> None:
         """Verify variables file is created if it does not exist."""
@@ -40,7 +40,7 @@ class TestKtcPersisting(KtcTestCase):
         self.assertFalse(self.persisting.ready_to_save)
 
         # Create new instance to reload from file
-        reloaded = KtcPersisting(self.cfg)
+        reloaded = KambiumPersisting(self.cfg)
         vars_sec = reloaded.content.get("Variables", {})
         self.assertEqual(vars_sec.get("test_str"), "hello")
         self.assertEqual(vars_sec.get("test_int"), 42)
@@ -57,7 +57,7 @@ class TestKtcPersisting(KtcTestCase):
         self.assertFalse(self.persisting.ready_to_save)
 
         # Verify on-disk file has been updated
-        reloaded = KtcPersisting(self.cfg)
+        reloaded = KambiumPersisting(self.cfg)
         vars_sec = reloaded.content.get("Variables", {})
         self.assertEqual(vars_sec.get("deferred_key"), "deferred_value")
 
@@ -72,7 +72,7 @@ class TestKtcPersisting(KtcTestCase):
         self.assertEqual(timer_handle.waketime, self.harness.printer.reactor.NEVER)
         self.assertFalse(self.persisting.ready_to_save)
 
-        reloaded = KtcPersisting(self.cfg)
+        reloaded = KambiumPersisting(self.cfg)
         self.assertEqual(
             reloaded.content.get("Variables", {}).get("disconnect_key"),
             "flushed_value",
@@ -81,20 +81,20 @@ class TestKtcPersisting(KtcTestCase):
     def test_save_value_native_objects(self) -> None:
         """Verify save_value stores native Python objects without literal parsing."""
         state = {"offset": [1.0, -0.5, 0.25], "enabled": True, "name": "T0"}
-        self.persisting.save_value("ktc_tool_t0", state, section="State", force_save=True)
+        self.persisting.save_value("kmb_tool_t0", state, section="State", force_save=True)
 
-        self.assertEqual(self.persisting.content["State"]["ktc_tool_t0"], state)
+        self.assertEqual(self.persisting.content["State"]["kmb_tool_t0"], state)
         self.assertFalse(self.persisting.ready_to_save)
 
-        reloaded = KtcPersisting(self.cfg)
-        self.assertEqual(reloaded.content.get("State", {}).get("ktc_tool_t0"), state)
+        reloaded = KambiumPersisting(self.cfg)
+        self.assertEqual(reloaded.content.get("State", {}).get("kmb_tool_t0"), state)
 
     def test_atomic_write_replaces_via_temp_file(self) -> None:
         """Verify saves write via a temp file and os.replace without leaving temp files."""
         from unittest import mock
 
         self.persisting.save_value("atomic_key", {"count": 1})
-        with mock.patch("klippy.extras.ktc_persisting.os.replace", wraps=os.replace) as mock_replace:
+        with mock.patch("klippy.extras.kmb_persisting.os.replace", wraps=os.replace) as mock_replace:
             self.persisting.force_save()
 
         self.assertEqual(mock_replace.call_count, 1)
@@ -102,7 +102,7 @@ class TestKtcPersisting(KtcTestCase):
         self.assertNotEqual(src_path, dst_path)
         self.assertEqual(dst_path, self.var_path)
         self.assertFalse(os.path.exists(src_path))
-        leftover_tmp = [f for f in os.listdir(self.harness.temp_dir) if f.startswith(".ktc_vars_")]
+        leftover_tmp = [f for f in os.listdir(self.harness.temp_dir) if f.startswith(".kambium_vars_")]
         self.assertEqual(leftover_tmp, [])
 
 

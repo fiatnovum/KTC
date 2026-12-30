@@ -1,4 +1,4 @@
-# KTC - Klipper Tool Changer code (v.2)
+# Kambium - Tool Changer for Klipper
 # Toollock and general Tool support
 #
 # Copyright (C) 2024 Andrei Ignat <andrei@ignat.se>
@@ -9,13 +9,13 @@
 from __future__ import annotations
 import typing
 
-# from .ktc_base import * # pylint: disable=relative-beyond-top-level, wildcard-import
-from .ktc_base import (
-    KtcConstantsClass,
-    KtcBaseClass,
-    KtcBaseToolClass,
+# from .kmb_base import * # pylint: disable=relative-beyond-top-level, wildcard-import
+from .kmb_base import (
+    KambiumConstantsClass,
+    KambiumBaseClass,
+    KambiumBaseToolClass,
 )
-from .ktc_heater import HeaterStateType
+from .kmb_heater import HeaterStateType
 
 # Only import these modules in Dev environment. Consult Dev_doc.md for more info.
 if typing.TYPE_CHECKING:
@@ -31,7 +31,7 @@ if typing.TYPE_CHECKING:
             heaters as klippy_heaters,
             fan_generic as klippy_fan_generic,
         )
-    from . import ktc_log, ktc_persisting, ktc_toolchanger, ktc_tool, ktc_heater, ktc_tools_calibrate
+    from . import kmb_log, kmb_persisting, kmb_toolchanger, kmb_tool, kmb_heater, kmb_tools_calibrate
 
 # Constants for the restore_axis_on_toolchange variable.
 XYZ_TO_INDEX: dict[str, int] = {"x": 0, "X": 0, "y": 1, "Y": 1, "z": 2, "Z": 2}
@@ -48,7 +48,7 @@ _OFFSET_HELP = (
 _TOOL_HELP = "\n [TOOL: Tool name] or [T: Tool number]"
 
 
-class Ktc(KtcBaseClass, KtcConstantsClass):
+class Kambium(KambiumBaseClass, KambiumConstantsClass):
 
     def __init__(self, config: "configfile.ConfigWrapper"):
         super().__init__(config)
@@ -56,42 +56,42 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
         #: If True, will propagate the state of the tool to the toolchanger.
         self.propagate_state = typing.cast(
             bool, config.getboolean("propagate_state", True))  # type: ignore
-        #: If True, will run with cProfile and log the stats to ktc.log.
+        #: If True, will run with cProfile and log the stats to kmb.log.
         self.debug_with_profile = typing.cast(
             bool, config.getboolean("debug_with_profile", False))  # type: ignore
 
         ############################
         # Load the persistent variables object
-        self._ktc_persistent = typing.cast(
-            "ktc_persisting.KtcPersisting",
-            self.printer.load_object(config, "ktc_persisting"),
+        self._kambium_persistent = typing.cast(
+            "kmb_persisting.KambiumPersisting",
+            self.printer.load_object(config, "kmb_persisting"),
         )
 
         self.saved_fan_speed = (
             0  # Saved partcooling fan speed when deselecting a tool with a fan.
         )
 
-        self.all_tools: dict[str, "ktc_tool.KtcTool"] = {}
-        self.all_tools_by_number: dict[int, "ktc_tool.KtcTool"] = {}
+        self.all_tools: dict[str, "kmb_tool.KambiumTool"] = {}
+        self.all_tools_by_number: dict[int, "kmb_tool.KambiumTool"] = {}
         self._registered_toolnumbers: list[int] = []
-        self.all_toolchangers: dict[str, "ktc_toolchanger.KtcToolchanger"] = {}
+        self.all_toolchangers: dict[str, "kmb_toolchanger.KambiumToolchanger"] = {}
         self._tools_having_tc: typing.Dict[
-            "ktc_tool.KtcTool", "ktc_toolchanger.KtcToolchanger"
+            "kmb_tool.KambiumTool", "kmb_toolchanger.KambiumToolchanger"
         ] = {}
-        self.all_heaters: dict[str, "ktc_heater.KtcHeater"] = {}
+        self.all_heaters: dict[str, "kmb_heater.KambiumHeater"] = {}
 
         self.__active_tool = self.TOOL_UNKNOWN  # The currently active tool.
 
         # Gets the name here and connects to a toolchanger object later
         # when all objects are loaded.
         self.default_toolchanger_name: str = config.get("default_toolchanger", "")  # type: ignore
-        self.default_toolchanger: "ktc_toolchanger.KtcToolchanger" = None  # type: ignore
+        self.default_toolchanger: "kmb_toolchanger.KambiumToolchanger" = None  # type: ignore
 
         self._heaters_paused = {}
         self._saved_position = [None, None, None]
 
         self.global_offset = [0.0, 0.0, 0.0]  # Global offset for all tools.
-        self.tools_calibrate: typing.Optional["ktc_tools_calibrate.KtcToolsCalibrate"] = None
+        self.tools_calibrate: typing.Optional["kmb_tools_calibrate.KambiumToolsCalibrate"] = None
 
         # Register events
         self.printer.register_event_handler("klippy:connect", self._handle_connect)
@@ -102,13 +102,13 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
         """This method is called when all objects are loaded, initialized and configured."""
         # Reference the log object here to avoid circular imports.
         self.log = typing.cast(  # pylint: disable=attribute-defined-outside-init
-            "ktc_log.KtcLog", self.printer.lookup_object("ktc_log")
+            "kmb_log.KambiumLog", self.printer.lookup_object("kmb_log")
         )
 
         try:
             self.tools_calibrate = typing.cast(
-                "ktc_tools_calibrate.KtcToolsCalibrate",
-                self.printer.lookup_object("ktc_tools_calibrate", None),
+                "kmb_tools_calibrate.KambiumToolsCalibrate",
+                self.printer.lookup_object("kmb_tools_calibrate", None),
             )
         except Exception:
             self.tools_calibrate = None
@@ -126,7 +126,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
 
         # Control that all tools and toolchangers are configured.
         if self.state < self.StateType.CONFIGURED:
-            raise ValueError("KTC did not configure properly.")
+            raise ValueError("Kambium did not configure properly.")
         for tc in self.all_toolchangers.values():
             if tc.state < tc.StateType.CONFIGURED:
                 raise ValueError("Toolchanger %s did not configure properly." % tc.name)
@@ -136,29 +136,29 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
 
         # Register commands
         handlers = [
-            "KTC_DESELECT_ALL",
-            "KTC_TEMPERATURE_WAIT_WITH_TOLERANCE",
-            "KTC_SET_AND_SAVE_PARTFAN_SPEED",
-            "KTC_GLOBAL_OFFSET_SAVE",
-            "KTC_TOOL_SET_TEMPERATURE",
-            "KTC_TOOL_OFFSET_SAVE",
-            # "KTC_TOOL_OFFSET_APPLY",  # remove
-            "KTC_SET_STATE",
-            "KTC_TOOLCHANGER_SET_SELECTED_TOOL",
-            "KTC_SET_ACTIVE_TOOL",
-            "KTC_TOOLCHANGER_ENGAGE",
-            "KTC_TOOLCHANGER_DISENGAGE",
-            "KTC_HEATERS_PAUSE",
-            "KTC_HEATERS_RESUME",
-            "KTC_TOOLCHANGER_INITIALIZE",
-            "KTC_TOOLS_DISPLAY",
-            "KTC_TOOL_MAP_NR",
-            "KTC_DEBUG_HEATERS",
-            "KTC_DEBUG_TOOLS",
-            "KTC_SAFETY_UNLOCK",
-            "KTC_SAFETY_ENABLE",
-            "KTC_SAFETY_DISABLE",
-            "KTC_SAFETY_QUERY",
+            "KMB_DESELECT_ALL",
+            "KMB_TEMPERATURE_WAIT_WITH_TOLERANCE",
+            "KMB_SET_AND_SAVE_PARTFAN_SPEED",
+            "KMB_GLOBAL_OFFSET_SAVE",
+            "KMB_TOOL_SET_TEMPERATURE",
+            "KMB_TOOL_OFFSET_SAVE",
+            # "KMB_TOOL_OFFSET_APPLY",  # remove
+            "KMB_SET_STATE",
+            "KMB_TOOLCHANGER_SET_SELECTED_TOOL",
+            "KMB_SET_ACTIVE_TOOL",
+            "KMB_TOOLCHANGER_ENGAGE",
+            "KMB_TOOLCHANGER_DISENGAGE",
+            "KMB_HEATERS_PAUSE",
+            "KMB_HEATERS_RESUME",
+            "KMB_TOOLCHANGER_INITIALIZE",
+            "KMB_TOOLS_DISPLAY",
+            "KMB_TOOL_MAP_NR",
+            "KMB_DEBUG_HEATERS",
+            "KMB_DEBUG_TOOLS",
+            "KMB_SAFETY_UNLOCK",
+            "KMB_SAFETY_ENABLE",
+            "KMB_SAFETY_DISABLE",
+            "KMB_SAFETY_QUERY",
         ]
         for cmd in handlers:
             func = getattr(self, "cmd_" + cmd)
@@ -184,9 +184,9 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
         # If a default toolchanger name is specified, validate it and set it as default.
         if not self.default_toolchanger_name.strip() == "":
             self.default_toolchanger = typing.cast(
-                "ktc_toolchanger.KtcToolchanger",
+                "kmb_toolchanger.KambiumToolchanger",
                 self.printer.lookup_object(
-                    "ktc_toolchanger " + self.default_toolchanger_name, None
+                    "kmb_toolchanger " + self.default_toolchanger_name, None
                 ),  # type: ignore
             )
             # Handle different errors if the default toolchanger is not found.
@@ -199,7 +199,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
                 else:
                     raise self.config.error(
                         (
-                            "default_toolchanger %s in section [ktc] is not a valid"
+                            "default_toolchanger %s in section [kmb] is not a valid"
                             % self.default_toolchanger_name
                         )
                         + (
@@ -208,19 +208,19 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
                         )
                     )
         # If no default toolchanger specified and no toolchangers, create a default toolchanger.
-        elif len(self.printer.lookup_objects("ktc_toolchanger")) == 0:
+        elif len(self.printer.lookup_objects("kmb_toolchanger")) == 0:
             self.log.trace("No toolchangers defined. Creating default toolchanger.")
             # The toolchanger init will add itself to the list of toolchangers.
             self.default_toolchanger = self.printer.load_object(
-                self.config, "ktc_toolchanger default_toolchanger"
+                self.config, "kmb_toolchanger default_toolchanger"
             )
 
         # If only one toolchanger and no default toolchanger is specified, set it as default.
-        elif (len(self.printer.lookup_objects("ktc_toolchanger")) ==
+        elif (len(self.printer.lookup_objects("kmb_toolchanger")) ==
               1 and self.default_toolchanger is None):
             self.log.trace("Only one toolchanger defined. Setting it as default.")
             self.default_toolchanger = next(
-                iter(dict(self.printer.lookup_objects("ktc_toolchanger")).values())
+                iter(dict(self.printer.lookup_objects("kmb_toolchanger")).values())
             )
 
             # Check if the now default toolchanger has a parent tool. If so raise error.
@@ -229,11 +229,11 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
                     "Only toolchanger %s can't have a parent tool."
                     % self.default_toolchanger.name
                 )
-        elif (len(self.printer.lookup_objects("ktc_toolchanger")) >
+        elif (len(self.printer.lookup_objects("kmb_toolchanger")) >
               1 and self.default_toolchanger is None):
             raise self.config.error(
                 "More than one toolchanger defined but no default toolchanger set."
-                + "Please set default_toolchanger in the [ktc] section of your printer.cfg file."
+                + "Please set default_toolchanger in the [kmb] section of your printer.cfg file."
             )
         else:
             raise self.config.error(
@@ -248,8 +248,8 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
             )
 
         # Add all toolchangers to the list of all toolchangers.
-        tc: "ktc_toolchanger.KtcToolchanger"
-        for tc in dict(self.printer.lookup_objects("ktc_toolchanger")).values():
+        tc: "kmb_toolchanger.KambiumToolchanger"
+        for tc in dict(self.printer.lookup_objects("kmb_toolchanger")).values():
             self.all_toolchangers[tc.name] = tc
             # Check so all toolchangers besides the default toolchanger have a parent tool.
             if self.default_toolchanger != tc and tc.parent_tool is None:
@@ -265,10 +265,10 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
         - All inherited parameters are configured at this point.
         - All toolchangers are configured at this point.
         """
-        tool: "ktc_tool.KtcTool"
+        tool: "kmb_tool.KambiumTool"
         # For each tool that is defined in the config file:
-        for name, tool in self.printer.lookup_objects("ktc_tool"):
-            if name.startswith("ktc_toolchanger"):
+        for name, tool in self.printer.lookup_objects("kmb_tool"):
+            if name.startswith("kmb_toolchanger"):
                 continue
             if tool.toolchanger is None:
                 tool.toolchanger = self.default_toolchanger
@@ -299,7 +299,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
                 if tool.number not in self._registered_toolnumbers:
                     self._registered_toolnumbers.append(tool.number)
                     self.gcode.register_command(
-                        "KTC_T" + str(tool.number),
+                        "KMB_T" + str(tool.number),
                         tool.cmd_SelectTool,
                         False,
                         "Select tool " + tool.name + " with number " + str(tool.number),
@@ -309,10 +309,10 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
         for toolnumber in (
             x for x in self._registered_toolnumbers if x not in new_toolnumbers
         ):
-            self.gcode.register_command("KTC_T" + str(toolnumber), None)
+            self.gcode.register_command("KMB_T" + str(toolnumber), None)
 
     def _recursive_configure_inherited_attributes(
-        self, tc: "ktc_toolchanger.KtcToolchanger"
+        self, tc: "kmb_toolchanger.KambiumToolchanger"
     ):
         """Recursively configure inherited parameters for all toolchangers and tools."""
         tc.configure_inherited_params()
@@ -329,8 +329,8 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
 
     def _recursive_initialize_toolchangers(
         self,
-        tc: "ktc_toolchanger.KtcToolchanger",
-        init_mode: "ktc_toolchanger.KtcToolchanger.InitModeType"
+        tc: "kmb_toolchanger.KambiumToolchanger",
+        init_mode: "kmb_toolchanger.KambiumToolchanger.InitModeType"
     ):
         """Initialize all toolchangers that have init_mode == ON_START
         and have a parent tool that has been initialized."""
@@ -352,12 +352,12 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
         self.state = self.StateType.CONFIGURED
 
     @property
-    def active_tool(self) -> KtcBaseToolClass:
+    def active_tool(self) -> KambiumBaseToolClass:
         return self.__active_tool
 
     @active_tool.setter
-    def active_tool(self, value: typing.Union[str, KtcBaseToolClass]):
-        if isinstance(value, KtcBaseClass):
+    def active_tool(self, value: typing.Union[str, KambiumBaseToolClass]):
+        if isinstance(value, KambiumBaseClass):
             tool = value
         elif isinstance(value, str):
             tool = self.all_tools.get(value, None)
@@ -370,7 +370,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
                 raise ValueError("active_tool: tool number not found: %s." % str(value))
         else:
             raise TypeError(
-                "active_tool must be a KtcTool, a string representing the tool name"
+                "active_tool must be a KambiumTool, a string representing the tool name"
                 + " or an int representing the current tool number."
             )
 
@@ -381,7 +381,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
             if self.__active_tool.toolchanger.selected_tool != tool:
                 self.__active_tool.toolchanger.selected_tool = tool  # type: ignore # subclassing
 
-        self.log.trace("ktc.active_tool set to: " + tool.name)
+        self.log.trace("kmb.active_tool set to: " + tool.name)
 
         # Not used for now. Maybe later.
         # self.persistent_state_set("active_tool", tool.name)
@@ -390,18 +390,18 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
     def active_tool_n(self) -> int:
         return self.__active_tool.number
 
-    @KtcBaseClass.state.setter
+    @KambiumBaseClass.state.setter
     def state(self, value):
         self._state = value
         if value == self.StateType.ERROR:
-            self.log.always(f"KTC {self.name} is in ERROR state.")
+            self.log.always(f"Kambium {self.name} is in ERROR state.")
 
-    cmd_KTC_TOOLCHANGER_SET_SELECTED_TOOL_help = (
+    cmd_KMB_TOOLCHANGER_SET_SELECTED_TOOL_help = (
         "TOOL=<name> | T=<index> [TOOLCHANGER=<value>]\n"
         + "Set the selected tool in the toolchanger."
     )
 
-    def cmd_KTC_TOOLCHANGER_SET_SELECTED_TOOL(
+    def cmd_KMB_TOOLCHANGER_SET_SELECTED_TOOL(
         self, gcmd: "gcode.GCodeCommand"
     ):  # pylint: disable=invalid-name
         try:
@@ -417,22 +417,22 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
                 f"Error setting selected tool with command {gcmd.get_commandline()}: {str(e)}"
             ) from e
 
-    cmd_KTC_TOOLCHANGER_INITIALIZE_help = (
+    cmd_KMB_TOOLCHANGER_INITIALIZE_help = (
         "[TOOLCHANGER=<value>]\n"
         + "Initialize the toolchanger before use or when in ERROR state."
     )
 
-    def cmd_KTC_TOOLCHANGER_INITIALIZE(
+    def cmd_KMB_TOOLCHANGER_INITIALIZE(
         self, gcmd: "gcode.GCodeCommand"
     ):  # pylint: disable=invalid-name
         self.get_toolchanger_from_gcmd(gcmd).initialize()
 
-    cmd_KTC_TOOLCHANGER_ENGAGE_help = (
+    cmd_KMB_TOOLCHANGER_ENGAGE_help = (
         "[TOOLCHANGER=<name>] [DISREGARD_ENGAGED=<0|1>]\n"
         + "Engage the toolchanger, lock in place.\n"
     )
 
-    def cmd_KTC_TOOLCHANGER_ENGAGE(
+    def cmd_KMB_TOOLCHANGER_ENGAGE(
         self, gcmd: "gcode.GCodeCommand"
     ):  # pylint: disable=invalid-name
         try:
@@ -443,12 +443,12 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
                 f"Error engaging toolchanger with command {gcmd.get_commandline()}: {str(e)}"
             ) from e
 
-    cmd_KTC_TOOLCHANGER_DISENGAGE_help = (
+    cmd_KMB_TOOLCHANGER_DISENGAGE_help = (
         "[TOOLCHANGER=<name>] [DISREGARD_DISENGAGED=<0|1>]\n"
         + "Disengage the toolchanger, unlock from place."
     )
 
-    def cmd_KTC_TOOLCHANGER_DISENGAGE(
+    def cmd_KMB_TOOLCHANGER_DISENGAGE(
         self, gcmd: "gcode.GCodeCommand"
     ):  # pylint: disable=invalid-name
         try:
@@ -459,17 +459,17 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
                 f"Error disengaging toolchanger with command {gcmd.get_commandline()}: {str(e)}"
             ) from e
 
-    cmd_KTC_SET_STATE_help = (
+    cmd_KMB_SET_STATE_help = (
         "[TOOLCHANGER=<name> | TOOL=<name> | T=<index>]\n"
         + "[STATE=<ERROR | NOT_CONFIGURED | CONFIGURING | CONFIGURED | "
         + "UNINITIALIZED | INITIALIZING | INITIALIZED | READY | CHANGING | "
         + "ENGAGING | SELECTING | DISENGAGING | DESELECTING | ENGAGED | "
         + "SELECTED | ACTIVE>]\n"
-        + "Set the state of the KTC Tool, Toolchanger or KTC "
+        + "Set the state of the Kambium Tool, Toolchanger or Kambium "
         + "itself if no tool or toolchanger.\n STATE= Defaut is ERROR."
     )
 
-    def cmd_KTC_SET_STATE(
+    def cmd_KMB_SET_STATE(
         self, gcmd: "gcode.GCodeCommand"
     ):  # pylint: disable=invalid-name
         try:
@@ -479,7 +479,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
 
             if value and value not in self.StateType.__members__:  # type: ignore
                 raise self.printer.command_error(
-                    f"KTC_SET_STATE: Invalid STATE: {value}."
+                    f"KMB_SET_STATE: Invalid STATE: {value}."
                     + f" Valid states are: {self.StateType.__members__}")
 
             if tool:
@@ -499,7 +499,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
             else:
                 if not value:
                     self.gcode.respond_info(
-                        f"KTC state is: {self.state}."
+                        f"Kambium state is: {self.state}."
                     )
                 else:
                     self.state = value
@@ -509,18 +509,18 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
                 f"Error setting state with command {gcmd.get_commandline()}: {str(e)}"
                 ) from e
 
-    cmd_KTC_SET_ACTIVE_TOOL_help = (
+    cmd_KMB_SET_ACTIVE_TOOL_help = (
         "TOOL=<name> | T=<index>\n Set the active tool.\n"
     )
 
-    def cmd_KTC_SET_ACTIVE_TOOL(
+    def cmd_KMB_SET_ACTIVE_TOOL(
         self, gcmd: "gcode.GCodeCommand"
     ):  # pylint: disable=invalid-name
         tool = self.get_tool_from_gcmd(gcmd)
         self.active_tool = tool
         self._run_on_set_active_tool_gcode(tool)
 
-    def _run_on_set_active_tool_gcode(self, tool: "ktc_tool.KtcTool"):
+    def _run_on_set_active_tool_gcode(self, tool: "kmb_tool.KambiumTool"):
         is_valid_tool = tool and tool not in self.INVALID_TOOLS
         if is_valid_tool and getattr(tool, "_on_set_active_tool_gcode", ""):
             target = tool
@@ -541,9 +541,9 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
                 f"Failed to run on_set_active_tool_gcode: {e}"
             ) from e
 
-    cmd_KTC_DESELECT_ALL_help = "Deselect all tools"
+    cmd_KMB_DESELECT_ALL_help = "Deselect all tools"
 
-    def cmd_KTC_DESELECT_ALL(
+    def cmd_KMB_DESELECT_ALL(
         self, gcmd=None
     ):  # pylint: disable=invalid-name, unused-argument
         self.run_with_profile(self.deselect_all_tools)
@@ -569,7 +569,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
 
         try:
             # Traverse all tools and deselect them from the deepest towards the top.
-            def deselect(tool: "ktc_tool.KtcTool"):
+            def deselect(tool: "kmb_tool.KambiumTool"):
                 if (
                     tool not in self.INVALID_TOOLS
                     and tool.state == self.StateType.SELECTED
@@ -580,12 +580,12 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
         except Exception as e:
             raise Exception("Failed to deselect all tools: %s" % str(e)) from e
 
-    cmd_KTC_SET_AND_SAVE_PARTFAN_SPEED_help = (
+    cmd_KMB_SET_AND_SAVE_PARTFAN_SPEED_help = (
         "[TOOL=<name> | T=<index>] [S=<value>]\n"
         + "Save the fan speed to be recovered at ToolChange."
     )
 
-    def cmd_KTC_SET_AND_SAVE_PARTFAN_SPEED(
+    def cmd_KMB_SET_AND_SAVE_PARTFAN_SPEED(
         self, gcmd: "gcode.GCodeCommand"
     ):  # pylint: disable=invalid-name
         try:
@@ -597,7 +597,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
                 f"Failed to set and save fan speed with command {gcmd.get_commandline()}: {str(e)}"
             ) from e
 
-    def set_and_save_fan_speed(self, tool: ktc_tool.KtcTool, fanspeed: float):
+    def set_and_save_fan_speed(self, tool: kmb_tool.KambiumTool, fanspeed: float):
         if fanspeed > 1:
             fanspeed = fanspeed / 255.0
 
@@ -608,14 +608,14 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
         self.saved_fan_speed = fanspeed
         self.tool_fan_speed_set(tool, fanspeed)
 
-    cmd_KTC_TEMPERATURE_WAIT_WITH_TOLERANCE_help = (
+    cmd_KMB_TEMPERATURE_WAIT_WITH_TOLERANCE_help = (
         "[TOOL=<name> | T=<index>] [TOLERANCE=<0-9>]\n"
         + "Waits for current tool temperature, or a specified.\n"
         + "TOOL= Tool name or T= Tool number or HEATER= Coma separated list of heater names.\n"
         + "TOLERANCE= Tolerance in degC. Defaults to 1*C."
     )
 
-    def cmd_KTC_TEMPERATURE_WAIT_WITH_TOLERANCE(
+    def cmd_KMB_TEMPERATURE_WAIT_WITH_TOLERANCE(
         self, gcmd: "gcode.GCodeCommand"
     ):  # pylint: disable=invalid-name
         """Waits for current tool temperature, or a specified tool or heater's temperature.
@@ -669,16 +669,16 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
             heater_names += [tool_heater.name for tool_heater in tool.extruder.heaters]
 
         self.log.trace(
-            f"cmd_KTC_TEMPERATURE_WAIT_WITH_TOLERANCE: Heater names: {heater_names}."
+            f"cmd_KMB_TEMPERATURE_WAIT_WITH_TOLERANCE: Heater names: {heater_names}."
         )
 
         for name in heater_names:
             self._temperature_wait_with_tolerance(name, tolerance, tool=tool)
 
     def _is_safety_error_active(
-        self, tool: typing.Optional["ktc_tool.KtcTool"] = None
+        self, tool: typing.Optional["kmb_tool.KambiumTool"] = None
     ) -> bool:
-        """Returns True if KTC, the given tool, or its toolchanger is in ERROR state."""
+        """Returns True if Kambium, the given tool, or its toolchanger is in ERROR state."""
         if self.state == self.StateType.ERROR:
             return True
         if tool is not None and tool not in self.INVALID_TOOLS:
@@ -697,7 +697,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
         self,
         heater_name,
         tolerance,
-        tool: typing.Optional["ktc_tool.KtcTool"] = None,
+        tool: typing.Optional["kmb_tool.KambiumTool"] = None,
     ):  # pylint: disable=invalid-name
         reactor = self.printer.get_reactor()
         heater_obj = self.printer.lookup_object(heater_name)
@@ -709,7 +709,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
 
         if self._is_safety_error_active(tool):
             raise self.printer.command_error(
-                f"KTC SAFETY: Aborting temperature wait for heater {heater_name} "
+                f"Kambium SAFETY: Aborting temperature wait for heater {heater_name} "
                 "because toolchanger is in ERROR state."
             )
 
@@ -732,10 +732,10 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
         while True:
             curtime = reactor.monotonic()
 
-            # Check if a safety error occurred (e.g. from KtcSafety callback/timer)
+            # Check if a safety error occurred (e.g. from KambiumSafety callback/timer)
             if self._is_safety_error_active(tool):
                 raise self.printer.command_error(
-                    f"KTC SAFETY: Aborting temperature wait for heater {heater_name} "
+                    f"Kambium SAFETY: Aborting temperature wait for heater {heater_name} "
                     "due to safety ERROR state."
                 )
 
@@ -758,7 +758,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
                             curtime, tool, "while waiting for heater"
                         )
                         raise self.printer.command_error(
-                            f"KTC SAFETY: Aborting temperature wait for heater {heater_name} "
+                            f"Kambium SAFETY: Aborting temperature wait for heater {heater_name} "
                             f"due to tool drop on '{tool.name}'."
                         )
                 elif is_present is True:
@@ -790,7 +790,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
 
         self.log.always("Wait for heater " + heater_name + " complete.")
 
-    cmd_KTC_TOOL_SET_TEMPERATURE_help = (
+    cmd_KMB_TOOL_SET_TEMPERATURE_help = (
         "[TOOL=<name> | T=<index>] [ACTV_TMP=<temperature>] [STDB_TMP=<temperature>]"
         + "[CHNG_STATE=<0|1|2>|<OFF|STANDBY|ACTIVE>] [STDB_TIMEOUT=<seconds>]"
         + "[SHTDWN_TIMEOUT=<seconds>]\n"
@@ -798,7 +798,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
         + "(HEATER) heater's temperature within (TOLERANCE) tolerance."
     )
 
-    def cmd_KTC_TOOL_SET_TEMPERATURE(
+    def cmd_KMB_TOOL_SET_TEMPERATURE(
         self, gcmd: "gcode.GCodeCommand"
     ):  # pylint: disable=invalid-name
         """
@@ -831,7 +831,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
             shtdwn_timeout = gcmd.get_float("SHTDWN_TIMEOUT", None, minval=0)
 
             self.log.trace(
-                f"cmd_KTC_TOOL_SET_TEMPERATURE: T{tool.name}: stdb_tmp:{stdb_tmp}, "
+                f"cmd_KMB_TOOL_SET_TEMPERATURE: T{tool.name}: stdb_tmp:{stdb_tmp}, "
                 + f"actv_tmp:{actv_tmp}, chng_state:{chng_state}, "
                 + f"stdb_timeout:{stdb_timeout}, shtdwn_timeout:{shtdwn_timeout}."
             )
@@ -894,15 +894,15 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
                 gcmd.respond_info(msg)
         except ValueError as e:
             raise gcmd.error(
-                "KTC_TOOL_SET_TEMPERATURE: Error: %s" % str(e)
+                "KMB_TOOL_SET_TEMPERATURE: Error: %s" % str(e)
             ) from e.with_traceback(e.__traceback__)
 
-    cmd_KTC_HEATERS_PAUSE_help = (
+    cmd_KMB_HEATERS_PAUSE_help = (
         "Turns off all heaters and saves changes made to be resumed by "
-        + "KTC_HEATERS_RESUME."
+        + "KMB_HEATERS_RESUME."
     )
 
-    def cmd_KTC_HEATERS_PAUSE(
+    def cmd_KMB_HEATERS_PAUSE(
         self, gcmd
     ):  # pylint: disable=invalid-name, unused-argument
         self.set_all_tool_heaters_off()
@@ -921,11 +921,11 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
                 f"Failing to turn off all heaters: {str(e)}"
             ) from e
 
-    cmd_KTC_HEATERS_RESUME_help = (
-        "Resumes all heaters previously turned off by KTC_HEATERS_PAUSE."
+    cmd_KMB_HEATERS_RESUME_help = (
+        "Resumes all heaters previously turned off by KMB_HEATERS_PAUSE."
     )
 
-    def cmd_KTC_HEATERS_RESUME(
+    def cmd_KMB_HEATERS_RESUME(
         self, gcmd
     ):  # pylint: disable=invalid-name, unused-argument
         self.resume_all_tool_heaters()
@@ -952,23 +952,23 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
                 offset[XYZ_TO_INDEX[axis]] += adjust
         return offset
 
-    cmd_KTC_TOOL_OFFSET_SAVE_help = (
+    cmd_KMB_TOOL_OFFSET_SAVE_help = (
         "Set and save the tool offset." + _TOOL_HELP + _OFFSET_HELP
     )
 
-    def cmd_KTC_TOOL_OFFSET_SAVE(
+    def cmd_KMB_TOOL_OFFSET_SAVE(
         self, gcmd: "gcode.GCodeCommand"
     ):  # pylint: disable=invalid-name
-        tool: 'ktc_tool.KtcTool' = self.get_tool_from_gcmd(gcmd)
+        tool: 'kmb_tool.KambiumTool' = self.get_tool_from_gcmd(gcmd)
         if tool.offset is None:
             tool.offset = [0.0, 0.0, 0.0]
         tool.offset = self.offset_from_gcmd(gcmd, tool.offset)
         tool.persistent_state_set("offset", tool.offset)
         self.log.always(f"Tool {tool.name} offset set to: {tool.offset}")
 
-    cmd_KTC_GLOBAL_OFFSET_SAVE_help = "Set the global tool offset" + _OFFSET_HELP
+    cmd_KMB_GLOBAL_OFFSET_SAVE_help = "Set the global tool offset" + _OFFSET_HELP
 
-    def cmd_KTC_GLOBAL_OFFSET_SAVE(self, gcmd):  # pylint: disable=invalid-name
+    def cmd_KMB_GLOBAL_OFFSET_SAVE(self, gcmd):  # pylint: disable=invalid-name
         if self.global_offset is None:
             self.global_offset = [0.0, 0.0, 0.0]
         self.global_offset = self.offset_from_gcmd(gcmd, self.global_offset)
@@ -980,36 +980,36 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
     ###########################################
 
     def _tool_map_to_human_string(self):
-        msg = "KTC Tools registered:"
+        msg = "Kambium Tools registered:"
 
         for tool in self.all_tools.values():
             if tool.number is None:
                 toolnr = ""
             else:
                 toolnr = str(tool.number)
-            msg += f"\n(KTC_T{toolnr}"
+            msg += f"\n(KMB_T{toolnr}"
             msg += " " * (2 - len(toolnr))
             msg += f") {tool.name}"
 
         return msg
 
-    cmd_KTC_TOOLS_DISPLAY_help = (
-        "Display the current mapping of tools to KTC_T# numbers."
+    cmd_KMB_TOOLS_DISPLAY_help = (
+        "Display the current mapping of tools to KMB_T# numbers."
     )
 
-    def cmd_KTC_TOOLS_DISPLAY(
+    def cmd_KMB_TOOLS_DISPLAY(
         self, gcmd
     ):  # pylint: disable=invalid-name, unused-argument
         self.log.always(self._tool_map_to_human_string())
 
-    cmd_KTC_TOOL_MAP_NR_help = (
+    cmd_KMB_TOOL_MAP_NR_help = (
         "Remap a tool to another one."
         + "This is not persistent and will be lost on restart."
         + " [TOOL: Tool name] or [T: Tool number]"
         + " [SET: Tool number]"
     )
 
-    def cmd_KTC_TOOL_MAP_NR(self, gcmd: "gcode.GCodeCommand"):  # pylint: disable=invalid-name
+    def cmd_KMB_TOOL_MAP_NR(self, gcmd: "gcode.GCodeCommand"):  # pylint: disable=invalid-name
         try:
             overwite = self.parse_bool(gcmd.get("OVERWRITE", "0"))
             tool = self.get_tool_from_gcmd(gcmd, False, True)
@@ -1054,7 +1054,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
         }
         return status
 
-    def confirm_ready_for_toolchange(self, tool: KtcBaseToolClass):
+    def confirm_ready_for_toolchange(self, tool: KambiumBaseToolClass):
         def _printer_is_homed_for_toolchange(required_axes: str = ""):
             # If no axes are required, then return True.
             if required_axes == "":
@@ -1074,25 +1074,25 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
         if tool.toolchanger.state == tool.toolchanger.StateType.ERROR:
             raise self.printer.command_error(
                 f"Toolchanger '{tool.toolchanger.name}' is in ERROR state. "
-                "Run KTC_SAFETY_UNLOCK or inspect hardware before toolchanging."
+                "Run KMB_SAFETY_UNLOCK or inspect hardware before toolchanging."
             )
         if self.state == self.StateType.ERROR:
             raise self.printer.command_error(
-                "KTC is in ERROR state. "
-                "Run KTC_SAFETY_UNLOCK or inspect hardware before toolchanging."
+                "Kambium is in ERROR state. "
+                "Run KMB_SAFETY_UNLOCK or inspect hardware before toolchanging."
             )
         if tool.state == tool.StateType.ERROR:
             raise self.printer.command_error(
                 f"Tool '{tool.name}' is in ERROR state. "
-                "Run KTC_SAFETY_UNLOCK or inspect hardware before toolchanging."
+                "Run KMB_SAFETY_UNLOCK or inspect hardware before toolchanging."
             )
         if not _printer_is_homed_for_toolchange(tool.requires_axis_homed):
             raise self.printer.command_error(
                 f"Printer is not homed for toolchange: "
-                f"Required axis '{tool.requires_axis_homed}' not homed for ktc_tool '{tool.name}'."
+                f"Required axis '{tool.requires_axis_homed}' not homed for kmb_tool '{tool.name}'."
             )
 
-    def get_tool_by_name(self, tool_name: str) -> typing.Optional["ktc_tool.KtcTool"]:
+    def get_tool_by_name(self, tool_name: str) -> typing.Optional["kmb_tool.KambiumTool"]:
         """Looks up a tool by name case-insensitively."""
         if not tool_name:
             return None
@@ -1105,7 +1105,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
                 return obj
         return None
 
-    def get_toolchanger_by_name(self, tc_name: str) -> typing.Optional["ktc_toolchanger.KtcToolchanger"]:
+    def get_toolchanger_by_name(self, tc_name: str) -> typing.Optional["kmb_toolchanger.KambiumToolchanger"]:
         """Looks up a toolchanger by name case-insensitively."""
         if not tc_name:
             return None
@@ -1120,7 +1120,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
 
     def get_tool_from_gcmd(
         self, gcmd: "gcode.GCodeCommand", allow_invalid_active_tool: bool = True,
-    explicit: bool = False) -> "ktc_tool.KtcTool":
+    explicit: bool = False) -> "kmb_tool.KambiumTool":
         """Returns the tool object specified in the gcode command or
         the active tool if none is specified and explicit is not True.
         If explicit is True, None is returned if no tool is specified in the gcode command."""
@@ -1146,7 +1146,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
 
     def get_toolchanger_from_gcmd(
         self, gcmd: "gcode.GCodeCommand", explicit = False
-    ) -> "ktc_toolchanger.KtcToolchanger":
+    ) -> "kmb_toolchanger.KambiumToolchanger":
         """Returns the toolchanger object specified in the gcode command.
         If none are specified it will either return None if explicit is True or
         the default toolchanger if only one toolchanger is available and
@@ -1154,7 +1154,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
         toolchanger_name = typing.cast(str, gcmd.get("TOOLCHANGER", None))
         if toolchanger_name:
             toolchanger = self.printer.lookup_object(
-                "ktc_toolchanger " + toolchanger_name, None
+                "kmb_toolchanger " + toolchanger_name, None
             )
             if not toolchanger:
                 toolchanger = self.get_toolchanger_by_name(toolchanger_name)
@@ -1172,7 +1172,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
         return toolchanger
 
     def traverse_tools_from_deepest(self, func):
-        def _get_nested_tools(self: Ktc, toolchanger: "ktc_toolchanger.KtcToolchanger"):
+        def _get_nested_tools(self: Kambium, toolchanger: "kmb_toolchanger.KambiumToolchanger"):
             nested_tools = []
             for tool in toolchanger.tools.values():
                 if tool in self._tools_having_tc:
@@ -1182,7 +1182,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
                 nested_tools.append(tool)
             return nested_tools
 
-        def _recursive_traverse_tools(self: Ktc, item, func):
+        def _recursive_traverse_tools(self: Kambium, item, func):
             if isinstance(item, list):
                 for i in item:
                     _recursive_traverse_tools(self, i, func)
@@ -1193,7 +1193,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
         _recursive_traverse_tools(self, nested_tools, func)
 
     @staticmethod
-    def tool_fan_speed_set(tool: "ktc_tool.KtcTool", speed: float):
+    def tool_fan_speed_set(tool: "kmb_tool.KambiumTool", speed: float):
         '''If the tool has fans, set the speed of the fans.'''
         if tool.fans:
             for fan in tool.fans:
@@ -1213,10 +1213,10 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
     ###########################################
     # DEBUGGING                               #
     ###########################################
-    def cmd_KTC_DEBUG_HEATERS(
+    def cmd_KMB_DEBUG_HEATERS(
         self, gcmd
     ):  # pylint: disable=invalid-name, unused-argument
-        self.log.always("KTC Debugging Heaters:")
+        self.log.always("Kambium Debugging Heaters:")
         for heater in self.all_heaters.values():
             self.log.always(
                 f"{heater.name}: {heater.state}\n"
@@ -1234,11 +1234,11 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
                 + f"{heater.timer_heater_standby_to_powerdown_delay.duration}"
             )
 
-    cmd_KTC_DEBUG_TOOLS_help = "Debugging tools."
-    def cmd_KTC_DEBUG_TOOLS(
+    cmd_KMB_DEBUG_TOOLS_help = "Debugging tools."
+    def cmd_KMB_DEBUG_TOOLS(
         self, gcmd
     ):  # pylint: disable=invalid-name, unused-argument
-        self.log.always("KTC Debugging Heaters:")
+        self.log.always("Kambium Debugging Heaters:")
         for tool in self.all_tools.values():
             if tool in self.INVALID_TOOLS:
                 continue
@@ -1251,7 +1251,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
             ].start_time_spent_deselecting
 
             self.log.always(
-                f"KTC_TOOL {tool.name} (T{tool.number}):\n"
+                f"KMB_TOOL {tool.name} (T{tool.number}):\n"
                 + f"- state: {tool.state}\n"
                 + f"- extruder state: {tool.extruder.state}\n"
                 + f"- Active time: {self.log.seconds_to_human_string(active_time)}\n"
@@ -1262,12 +1262,12 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
                     {self.log.seconds_to_human_string(time_deselecting)}\n"
             )
 
-    cmd_KTC_SAFETY_UNLOCK_help = (
+    cmd_KMB_SAFETY_UNLOCK_help = (
         "[TOOLCHANGER=<name>]\n"
         + "Unlock safety lockout, evaluate sensors or prior state, and synchronize tool status."
     )
 
-    def cmd_KTC_SAFETY_UNLOCK(self, gcmd: "gcode.GCodeCommand"):
+    def cmd_KMB_SAFETY_UNLOCK(self, gcmd: "gcode.GCodeCommand"):
         try:
             tc_name = gcmd.get("TOOLCHANGER", None)
             if tc_name:
@@ -1286,12 +1286,12 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
                 f"Error unlocking safety with command {gcmd.get_commandline()}: {str(e)}"
             ) from e
 
-    cmd_KTC_SAFETY_ENABLE_help = (
+    cmd_KMB_SAFETY_ENABLE_help = (
         "[TOOLCHANGER=<name>]\n"
         + "Enable extended tool safety monitoring."
     )
 
-    def cmd_KTC_SAFETY_ENABLE(self, gcmd: "gcode.GCodeCommand"):
+    def cmd_KMB_SAFETY_ENABLE(self, gcmd: "gcode.GCodeCommand"):
         try:
             tc_name = gcmd.get("TOOLCHANGER", None)
             if tc_name:
@@ -1305,18 +1305,18 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
             for tc in toolchangers:
                 if getattr(tc, "safety", None):
                     tc.safety.enabled = True
-                    gcmd.respond_info(f"KTC SAFETY: Monitoring enabled for toolchanger '{tc.name}'.")
+                    gcmd.respond_info(f"Kambium SAFETY: Monitoring enabled for toolchanger '{tc.name}'.")
         except Exception as e:
             raise self.printer.command_error(
                 f"Error enabling safety with command {gcmd.get_commandline()}: {str(e)}"
             ) from e
 
-    cmd_KTC_SAFETY_DISABLE_help = (
+    cmd_KMB_SAFETY_DISABLE_help = (
         "[TOOLCHANGER=<name>]\n"
         + "Disable extended tool safety monitoring."
     )
 
-    def cmd_KTC_SAFETY_DISABLE(self, gcmd: "gcode.GCodeCommand"):
+    def cmd_KMB_SAFETY_DISABLE(self, gcmd: "gcode.GCodeCommand"):
         try:
             tc_name = gcmd.get("TOOLCHANGER", None)
             if tc_name:
@@ -1330,18 +1330,18 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
             for tc in toolchangers:
                 if getattr(tc, "safety", None):
                     tc.safety.enabled = False
-                    gcmd.respond_info(f"KTC SAFETY: Monitoring disabled for toolchanger '{tc.name}'.")
+                    gcmd.respond_info(f"Kambium SAFETY: Monitoring disabled for toolchanger '{tc.name}'.")
         except Exception as e:
             raise self.printer.command_error(
                 f"Error disabling safety with command {gcmd.get_commandline()}: {str(e)}"
             ) from e
 
-    cmd_KTC_SAFETY_QUERY_help = (
+    cmd_KMB_SAFETY_QUERY_help = (
         "[TOOLCHANGER=<name>] [TOOL=<name> | T=<index>]\n"
         + "Query extended tool safety status and switch trigger states."
     )
 
-    def cmd_KTC_SAFETY_QUERY(self, gcmd: "gcode.GCodeCommand"):
+    def cmd_KMB_SAFETY_QUERY(self, gcmd: "gcode.GCodeCommand"):
         try:
             tc_name = gcmd.get("TOOLCHANGER", None)
             if tc_name:
@@ -1414,7 +1414,7 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
             event_delay = safety._resolve_event_delay(tool=tool)
 
             msg_lines = [
-                f"// --- KTC SAFETY STATUS ({tc.name}) ---",
+                f"// --- Kambium SAFETY STATUS ({tc.name}) ---",
                 f"// Safety Enabled: {safety.enabled}",
                 f"// Toolchanger State: {tc.state}",
                 f"// Active / Selected Tool: {active_name}",
@@ -1430,4 +1430,4 @@ class Ktc(KtcBaseClass, KtcConstantsClass):
             ) from e
 
 def load_config(config):
-    return Ktc(config)
+    return Kambium(config)

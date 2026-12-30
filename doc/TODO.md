@@ -1,4 +1,90 @@
-  ## ![#f03c15](/doc/f03c15.png) ![#c5f015](/doc/c5f015.png) ![#1589F0](/doc/1589F0.png) Planed To do:
+## ![#f03c15](/doc/f03c15.png) ![#c5f015](/doc/c5f015.png) ![#1589F0](/doc/1589F0.png) Architecture & Refactoring Roadmap
+
+Items are grouped into **phases**. Tasks within a coupled phase should be implemented together; tasks marked *independent* can be picked up individually at any time.
+
+---
+
+### Phase 1: Bug Fixes (Independent — low risk, do anytime)
+Each item is isolated and can be fixed and tested on its own:
+
+- [x] **Fix `KMB_T#` command callback** — Register `tool.cmd_SelectTool` instead of `tool.select` in `klippy/extras/kmb.py` (`_register_tool_gcode_commands`). Currently Klipper passes `gcmd` as `final_selected`, which only works by accident because `gcmd` is truthy.
+- [x] **Fix dict indexed as list in `get_toolchanger_from_gcmd`** — `klippy/extras/kmb.py` does `self.all_toolchangers[0]` on a `dict[str, KambiumToolchanger]`, raising `KeyError: 0` when only one toolchanger exists and `TOOLCHANGER=` is omitted. Use `self.default_toolchanger`.
+- [x] **Fix missing `setattr` in `_increase_tool_time_diff`** — `klippy/extras/kmb_log.py` updates local variable `final_time += time_spent` without writing it back to `self.tool_stats[tool.name]`, so elapsed tool/heater times are never accumulated.
+- [x] **Fix `"ktc_tool_changer"` lookup typo** — `klippy/extras/kmb_log.py` looks up `"ktc_tool_changer"` instead of `"kmb_toolchanger"` in `_reset_statistics` and `_changer_stats_to_human_string`.
+- [x] **Fix missing `f`-string prefix in `cmd_KMB_TOOL_MAP_NR`** — `klippy/extras/kmb.py` outputs literal `{self.all_tools_by_number[set_tool].name}` in the error message.
+- [x] Figure out reboot tool attached issues why the heater isn't activated and why the gcode offsets aren't reapplied. It is very annoying
+
+---
+
+### Phase 2: Shared Infrastructure & Module Hygiene (Mostly independent)
+Prep work that reduces duplication and makes later phases much smaller. Individual items can be landed separately:
+
+- [x] **Shared G-code template runner & caching** — Add a `run_gcode_template()` helper on `KambiumBaseClass` (in `kmb_base.py`) to replace the duplicated `load_template -> create_template_context -> run_gcode_from_command` blocks across `kmb.py`, `kmb_toolchanger.py`, `kmb_tool.py`, and `kmb_safety.py`. Compile/cache templates once during `configure_inherited_params()`.
+- [x] **Cache `self.log` on `KambiumHeater`** — Remove repeated `self.printer.lookup_object("kmb_log")` calls on every property write in `klippy/extras/kmb_heater.py`.
+- [x] **Self-contained `KambiumPersisting` lifecycle** — Register `klippy:disconnect` directly in `klippy/extras/kmb_persisting.py` (cancel save timer and flush pending writes) instead of relying on `KambiumLog._handle_disconnect()`.
+- [x] **Atomic writes & native values in `KambiumPersisting`** — Write `kambium_variables.cfg` via temp file + `os.replace()` to prevent corruption on power loss. Add a native-object save method so `KambiumBaseClass.persistent_state_set()` stops doing `str(state)` -> `ast.literal_eval()`.
+- [x] **Remove duplicate `TOOL_NONE` / `TOOL_UNKNOWN` registration** — In `kmb.py` (`_config_tools`), stop inserting them inside the `for tc in self.all_toolchangers.values()` loop (they are already added right after).
+- [x] **Remove dead commented-out profiling blocks** — Clean up the trailing commented `cProfile` blocks in `kmb.py` and `kmb_toolchanger.py`.
+- [x] Fix failing Python version 3.9 test on github, or perhaps remove support for it.
+- [x] Cleanup old links to the prior repo and direct to this repo. Includes payment, fork count, stars, any other links. Some are not 1-to-1 matches
+
+---
+
+### Phase 3: Decouple `kmb.py` & `kmb_safety.py` (Implement together)
+Tightens the boundary between `Kambium` and `KambiumSafety` so neither reaches into the other’s private state:
+
+- [ ] **Move safety CLI commands** — Move `KMB_SAFETY_UNLOCK`, `KMB_SAFETY_ENABLE`, `KMB_SAFETY_DISABLE`, and `KMB_SAFETY_QUERY` registration/formatting into `kmb_safety.py`.
+- [ ] **Replace private safety access in `_temperature_wait_with_tolerance`** — Expose a public method on `KambiumSafety` (e.g., `check_drop_during_wait(tool, curtime)`) instead of `kmb.py` reading `safety._in_toolchange`, calling `safety._resolve_event_delay()`, and invoking `safety._execute_tool_drop()`.
+- [ ] **Eliminate duplicate parameter fallback resolution in `KambiumSafety`** — Remove `_resolve_event_delay`, `_resolve_gcode_param`, and manual `getattr` chains for reboot delay/gcode; rely on `configure_inherited_params()` as the single source of truth.
+- [ ] **Deduplicate tool list & transition checks in `KambiumSafety`** — Add `_iter_tools()` and `is_in_transition()` helpers to remove repeated fallbacks and `transition_states` tuples across `kmb_safety.py`.
+
+---
+
+### Phase 4: Explicit State Model (Implement together)
+Must be done as one coordinated change across `kmb_base.py`, `kmb_toolchanger.py`, `kmb_tool.py`, and `kmb.py`:
+
+- [ ] **Remove upward state propagation from property setters** — Stop `KambiumBaseToolClass.state.setter` from mutating `toolchanger.state` / `kmb.active_tool`, and stop `KambiumToolchanger.state.setter` from mutating `kmb.state`.
+- [ ] **Make `kmb.state` a derived/aggregated property** — Compute overall state from all toolchangers (e.g., `ERROR` if any TC is in `ERROR`, `CHANGING` if any is changing, etc.) so one toolchanger doesn’t overwrite another’s status.
+- [ ] **Consolidate explicit state transitions** — Perform all state transitions explicitly inside `select()`, `deselect()`, `engage()`, `disengage()`, and `KambiumSafety` methods.
+
+---
+
+### Phase 5: Multi-Platform Forest & Internal Offset Application (Implement together)
+Depends on **Phase 4** for clean per-platform state. Should be implemented together as a single feature behind an opt-in flag:
+
+- [ ] **Allow multiple root toolchangers (forest model)** — Relax the single-root check in `kmb.py` (`_config_default_toolchanger`) so multiple toolchangers may have `parent_tool is None`. Each root toolchanger represents an independent motion platform; `default_toolchanger` remains the fallback/primary when none is specified.
+- [ ] **Track active tool & offset per root platform** — Keep each platform’s mounted tool state and offset stack private from other platforms (persisted per platform) and expose public methods to access offsets. At boot, only the `default_toolchanger` (or designated primary platform) sets `kmb.active_tool` so initializing secondary platforms doesn't overwrite it.
+- [ ] **Scope cross-toolchanger deselection to the same platform / `offset_group`** — Update `KambiumTool.select()` in `kmb_tool.py` so selecting a tool on another root platform (e.g., a bedplate changer) does not deselect the mounted tool on a different platform (e.g., the toolhead changer).
+- [ ] **Arbitrate overlapping axes via `offset_group` + `offset_axes`** — Give each root toolchanger:
+  - `offset_axes` (default `XYZ`; e.g., `Z` for a bedplate changer, `XYZ` for a toolhead changer).
+  - `offset_group` (string label; default shared group for backward compatibility).
+  - Platforms in the **same** `offset_group` are mutually exclusive (only the most recently activated platform contributes).
+  - Platforms in **different** `offset_group`s are additive (contributions sum per axis, even when axes overlap).
+  - Example: bedplate (`group: bed`, `axes: Z`, `+0.12`) + toolhead (`group: head`, `axes: XYZ`, `[1.0, -0.5, -0.25]`) → final `[1.0, -0.5, -0.13]`.
+- [ ] **Add chain traversal & effective offset helpers** — Implement `get_root_toolchanger()`, `get_tool_chain()`, and `get_effective_offset(tool)` where:
+  - `tool.offset` is always local to its immediate parent toolchanger (and `tc.offset` holds any optional platform/toolchanger base offset).
+  - Remove `KMB_GLOBAL_OFFSET_SAVE` in `kmb.py` (and `TOOL=global` handling in `kmb_tools_calibrate.py`), and do not add a per-platform `global_offset`.
+  - Platform effective offset = `sum(node.offset for node in chain)` masked to `offset_axes`.
+  - Convert `kmb.global_offset` from a persisted list to a **computed read-only property**: the final arbitrated `[x, y, z]` offset applied to Klipper across all active `offset_group`s.
+  - Reuse these helpers in `get_status()`, calibration, and offset application.
+- [ ] **Internal `gcode_move` transform offset applier (`move_transform`)** — Add a lightweight `gcode_move.set_move_transform()` wrapper (chaining cleanly with `bed_mesh` / `skew_correction` via `next_transform`) instead of using `SET_GCODE_OFFSET`:
+  - Keeps Kambium's offset orthogonal to Klipper's `gcode_move.homing_position` so user babystepping, `SET_GCODE_OFFSET Z=0`, and `RESTORE_GCODE_STATE` cannot wipe or drift Kambium's applied offset.
+  - Swapping offset frames (tool/bedplate change or `KMB_DISABLE_OFFSET`) updates the active offset atomically and calls `gcode_move.reset_last_position()`.
+  - Register upstream of `bed_mesh` / `skew_correction` so mesh lookups use true nozzle XY coordinates.
+- [ ] **Kambium-to-`[probe]` offset sync** — Add an opt-in binding (e.g., `sync_probe_offsets` / `probe_offset_tool`) so a calibrated probe tool's `kmb_tool.offset` (measured relative to a common reference like Nudge) is automatically supplied to Klipper's `[probe]` `get_offsets()` at runtime:
+  - Eliminates manually copying calibrated probe offsets from Kambium into `[probe]` in `printer.cfg` for `BED_MESH_CALIBRATE`, `QGL`, and `Z_TILT`.
+  - Document and apply the explicit sign/frame mapping between Kambium's reference offset and Klipper's `[probe]` `x_offset` / `y_offset` / `z_offset` convention.
+  - Keep bedplate Z calculation reading `probe_tool.offset` directly from Kambium so all offsets share one reference origin.
+- [ ] **Phase-scoped offset hooks with opt-in flag** — Gate behind `apply_tool_offset: False` (default `False` for migration safety, inheritable):
+  - Allow users in `SELECT_TOOL`, `DESELECT_TOOL`, `TOOLCHANGE`, and other related macros to use `KMB_DISABLE_OFFSET` with per-axis and per-scope/group/platform override capability. Use `try/finally` around macro execution so an error mid-macro restores the previous offset frame. Default scope is `SELECT_TOOL`.
+  - Allow users to apply offsets from any scope, toolchanger, tool, `offset_group`, or computed `global` via `KMB_TOOL_OFFSET_APPLY` with optional axis parameters (`X`, `Y`, `Z`; defaults to all axes). All offset math stays internal using the tree/group model.
+  - If no offset frame is explicitly applied in the macro, default to the offset stack frame from the tool currently being selected/deselected/toolchanged.
+- [ ] Expose inheritable calibration macros so the user still decides how to probe and calculate offsets per system (documenting sign convention so additive Z offsets across groups don't cancel out).
+- [ ] Expose local, per-platform/group, and computed `kmb.global_offset` values to gcode macros to help with calibration routines or special cases.
+
+---
+
+### Existing Planned Features (Independent / Backlog)
 - Mainsail integration
 - KlipperScreen integration
 - Add selectable automatic calculation of active times based on previous times. Ex:

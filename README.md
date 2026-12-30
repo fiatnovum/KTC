@@ -1,6 +1,6 @@
 <p align="center">
-  <img src="https://github.com/TypQxQ/KTC/assets/24956496/72e5732b-c571-4dd3-9a0a-ca78b13b5b82" alt='A Toolchenager' width='30%'>
-  <h1 align="center">KTC - Klipper Toolchanger Code <sub>v.2</sub></h1>
+  <img src="doc/header_image.jpg" alt='A Toolchenager' width='40%'>
+  <h1 align="center">Kambium</h1>
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@ Universal Toolchanger helper for Klipper
   </a>
 </p>
 
-This is a fork of [KTC V2](https://github.com/TypQxQ/KTC/) to fix general usabilty issues and (potentially) add new features.
+This is a hard fork of [KTC V2](https://github.com/TypQxQ/KTC/) to fix general usabilty issues and add many new features.
 
 ## ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) Major features:
 <ul>
@@ -42,20 +42,20 @@ This is a fork of [KTC V2](https://github.com/TypQxQ/KTC/) to fix general usabil
 ## Fork Bug Fixes & Features:
 
 - Added optional tool presence and dock sensors with configurable button debounce and safety callbacks (`on_tool_drop_gcode`, `on_tool_mount_gcode`, `on_tool_dismount_gcode`, `on_reboot_tool_attached_gcode`, `on_tool_change_error_gcode`, `on_set_active_tool_gcode`)
-- Added safety management commands (`KTC_SAFETY_UNLOCK`, `KTC_SAFETY_ENABLE`, `KTC_SAFETY_DISABLE`, `KTC_SAFETY_QUERY`) and toolchanger status fields (`safety_enabled`, `tool_present`)
-- Integrated `ktc_tools_calibrate` for automated multi-tool X/Y/Z offset calibration (based on viesturz tools_calibrate) with optional single-axis probing, repeatability stats, and direct persistence to KTC storage
+- Added safety management commands (`KMB_SAFETY_UNLOCK`, `KMB_SAFETY_ENABLE`, `KMB_SAFETY_DISABLE`, `KMB_SAFETY_QUERY`) and toolchanger status fields (`safety_enabled`, `tool_present`)
+- Integrated `kmb_tools_calibrate` for automated multi-tool X/Y/Z offset calibration (based on viesturz tools_calibrate) with optional single-axis probing, repeatability stats, and direct persistence to Kambium storage
 - Added Kalico `klippy/plugins/` install support, stale symlink cleanup, and non-interactive (`-y`) Moonraker update support without overwriting external config files
-- Added configurable save variables filename in `ktc_persisting.py`
+- Added configurable save variables filename in `kmb_persisting.py`
 - Added float temperature value support
 - Added unit and integration test suite, GitHub Actions CI workflow, and PEP 484 type stubs
 - (Bug) Fixed tool drops not triggering until after temperature waits
-- (Bug) Fixed `KTC_T` command callback handling
+- (Bug) Fixed `KMB_T` command callback handling
 - (Bug) Fixed default toolchanger failsafe and initialization check for toolchangers
 - (Bug) Fixed toolchanger prefix collision during tool configuration
-- (Bug) Fixed fan speed comparison, `init_offset` validation, `params_` inheritance, and `run_with_profile` recursion in `ktc_base.py`
-- (Bug) Fixed `KtcBaseToolClass` state check and `super()` call in `ktc_tool.py`
-- (Bug) Fixed heater time stats not being written back, stats typos, missing internal function name, zero-division errors, and log handler closing in `ktc_log.py`
-- (Bug) Fixed race condition on restart from a GUI causing KTC to halt the startup process due to missing init values
+- (Bug) Fixed fan speed comparison, `init_offset` validation, `params_` inheritance, and `run_with_profile` recursion in `kmb_base.py`
+- (Bug) Fixed `KambiumBaseToolClass` state check and `super()` call in `kmb_tool.py`
+- (Bug) Fixed heater time stats not being written back, stats typos, missing internal function name, zero-division errors, and log handler closing in `kmb_log.py`
+- (Bug) Fixed race condition on restart from a GUI causing Kambium to halt the startup process due to missing init values
 - (Bug) Fixed installation script not being executable by default for Moonraker
 - (cleanup) Moved `/extensions` to `/klippy/extras` to match standard Klipper extras repositories
 - (cleanup) Removed deprecated tool offset/nudge/safety aliases and legacy config files
@@ -80,7 +80,7 @@ Copy the macros inside the macros folder and reference them in printer.cfg.
 ## ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) Minimum Configuration:
 * At least one tool needs to be defined, ex:
 
- `[ktc_tool 0]`
+ `[kmb_tool 0]`
 
 ## ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) Help and community:
 [The discution forums here on Github](https://github.com/fiatnovum/Kambium/discussions)
@@ -92,9 +92,7 @@ Configuration example can be found here:
 * [Full Configuration with one Toolchanger](/config/example_config/complete/complete_example.cfg)
 * [Macros for T# toolchange](/config/example_config/TOOL_MACROS.cfg)
 
-And here are some configurations of working machines:
-* [Jubilee Toolchanger with Toolchanger and ERCF](https://github.com/TypQxQ/DuetBackup/tree/main/qTC-Klipper/config)
-* [Jubilee Toolchanger with Toolchanger and ERCF](https://github.com/ngolshan/Jubilee_KTC_Config)
+A full working example printer can be found at https://github.com/fiatnovum/Meteoroid
 
 ## ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) References:
 
@@ -110,15 +108,16 @@ Lists all available object variables available to macros.
 ## ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) Related projects
   - [kTAMV - Klipper Tool Alignment (using) Machine Vision](https://github.com/TypQxQ/kTAMV)  allows X and Y allignment betwween multiple tools on a 3D printer using a camera that points up towards the nozzle from inside Klipper.
 
-  - [KnobProbe](https://github.com/TypQxQ/KnobProbe_Klipper) allows Z allignment between multiple tools.
+  - [Nudge](https://github.com/zruncho3d/nudge) A very useful probe that supports all three axis with simple hardware and only one endstop pin
 
   - [Query Endstop Continuesly in Klipper](https://github.com/TypQxQ/Query-Endstop-Continuesly-in-Klipper) Klipper module that adds a G-code command so Klipper will pause until specified endstop is in selected state, triggered or not triggered. Alternativley it can query a specified amount of times.
 
-  - [Klipper Save-Restore  Position](https://github.com/TypQxQ/Klipper-Save-Restore-Position) Adds behaviour as was in Klipper Toolchanger code v.1. Currently not finnished because I see no use for it. Tell me if you need it.
+  - [KTC V2](https://github.com/TypQxQ/KTC/) What this was forked from
 
-  - [KTCC v.1](https://github.com/TypQxQ/Klipper_ToolChanger)
+  - [Meteoroid](https://github.com/fiatnovum/Meteoroid) The toolchanging 3D printer that started this fork, because I wanted something modern and flexible
+
 
 ## ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) Limitations
-  - T<index> commands need to be added by macros. Mainsail looks for `[gcode_macros T#]` inside the printer config. Adding a gcode_macro component for the tool at runtime will not work with current implementation of Mainsail and no button will show up. Therefore KTC_T<index> should be manuly called by a corresponding T<index> script as in the [Macros for T# toolchange example](/config/example_config/TOOL_MACROS.cfg).
+  - T<index> commands need to be added by macros. Mainsail looks for `[gcode_macros T#]` inside the printer config. Adding a gcode_macro component for the tool at runtime will not work with current implementation of Mainsail and no button will show up. Therefore KMB_T<index> should be manuly called by a corresponding T<index> script as in the [Macros for T# toolchange example](/config/example_config/TOOL_MACROS.cfg).
 
   - Saving to configuration files does not work in Klipper when the section is not in printer.cfg. That is the reason of the persistent storage. This enables organized and distributable configuration files.

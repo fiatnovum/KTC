@@ -1,4 +1,4 @@
-# Unit tests for ktc_log.py
+# Unit tests for kmb_log.py
 #
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
@@ -6,27 +6,27 @@
 from __future__ import annotations
 import unittest
 
-from tests.harness import KtcTestCase
-from klippy.extras.ktc_log import (
-    KtcLog,
+from tests.harness import KambiumTestCase
+from klippy.extras.kmb_log import (
+    KambiumLog,
     ToolStatisticsClass,
     ChangerStatisticsClass,
 )
 
 
-class TestKtcLog(KtcTestCase):
+class TestKambiumLog(KambiumTestCase):
     """Test suite for logging filters, levels, statistics, and reporting."""
 
     def setUp(self) -> None:
         super().setUp()
         self.printer = self.harness.printer
-        self.harness.file_config.sections["ktc_log"] = {
+        self.harness.file_config.sections["kmb_log"] = {
             "log_level": "2",  # DEBUG level
             "logfile_level": "-1",  # No background queue thread needed for test
         }
-        self.cfg = self.harness.get_config_wrapper("ktc_log")
-        self.log = KtcLog(self.cfg)
-        self.printer.add_object("ktc_log", self.log)
+        self.cfg = self.harness.get_config_wrapper("kmb_log")
+        self.log = KambiumLog(self.cfg)
+        self.printer.add_object("kmb_log", self.log)
 
     def test_log_level_filtering(self) -> None:
         """Verify that log methods output according to log_level threshold."""
@@ -45,12 +45,12 @@ class TestKtcLog(KtcTestCase):
         self.assertTrue(any("Test Always Message" in r for r in self.printer.gcode.responses))
 
     def test_cmd_set_log_level(self) -> None:
-        """Verify KTC_SET_LOG_LEVEL command updates log thresholds."""
+        """Verify KMB_SET_LOG_LEVEL command updates log thresholds."""
         from klippy.gcode import GCodeCommand
 
         # Change level to 0 (off)
-        gcmd = GCodeCommand("KTC_SET_LOG_LEVEL", {"LEVEL": "0"}, self.printer.gcode)
-        self.log.cmd_KTC_SET_LOG_LEVEL(gcmd)
+        gcmd = GCodeCommand("KMB_SET_LOG_LEVEL", {"LEVEL": "0"}, self.printer.gcode)
+        self.log.cmd_KMB_SET_LOG_LEVEL(gcmd)
         self.assertEqual(self.log.log_level, 0)
 
         self.printer.gcode.responses.clear()
@@ -58,8 +58,8 @@ class TestKtcLog(KtcTestCase):
         self.assertFalse(any("Hidden message" in r for r in self.printer.gcode.responses))
 
         # Change level to 3 (TRACE)
-        gcmd3 = GCodeCommand("KTC_SET_LOG_LEVEL", {"LEVEL": "3"}, self.printer.gcode)
-        self.log.cmd_KTC_SET_LOG_LEVEL(gcmd3)
+        gcmd3 = GCodeCommand("KMB_SET_LOG_LEVEL", {"LEVEL": "3"}, self.printer.gcode)
+        self.log.cmd_KMB_SET_LOG_LEVEL(gcmd3)
         self.assertEqual(self.log.log_level, 3)
 
         self.log.trace("Visible trace")
@@ -86,8 +86,8 @@ class TestKtcLog(KtcTestCase):
 
         # Reset print stats snapshots current changer_stats
         from klippy.gcode import GCodeCommand
-        gcmd = GCodeCommand("KTC_RESET_PRINT_STATS", {}, self.printer.gcode)
-        self.log.cmd_KTC_RESET_PRINT_STATS(gcmd)
+        gcmd = GCodeCommand("KMB_RESET_PRINT_STATS", {}, self.printer.gcode)
+        self.log.cmd_KMB_RESET_PRINT_STATS(gcmd)
         self.assertEqual(self.log.print_changer_stats["default"].engages, 10)
 
     def test_increase_tool_time_diff_accumulates_time(self) -> None:
@@ -100,7 +100,7 @@ class TestKtcLog(KtcTestCase):
         self.log.tool_stats["0"].start_time_selected = 100
         self.log.tool_stats["0"].time_selected = 5.0
 
-        with patch("klippy.extras.ktc_log.time.time", return_value=112.5):
+        with patch("klippy.extras.kmb_log.time.time", return_value=112.5):
             self.log._increase_tool_time_diff(tool, "time_selected")
 
         self.assertEqual(self.log.tool_stats["0"].time_selected, 17.5)

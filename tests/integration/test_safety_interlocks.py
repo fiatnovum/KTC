@@ -6,28 +6,28 @@
 from __future__ import annotations
 import unittest
 
-from tests.harness import KtcTestCase
-from klippy.extras.ktc_safety import KtcSwitchSensor
+from tests.harness import KambiumTestCase
+from klippy.extras.kmb_safety import KambiumSwitchSensor
 
 
-class TestSafetyInterlocks(KtcTestCase):
+class TestSafetyInterlocks(KambiumTestCase):
     """End-to-end integration test of safety switches, fault detection, and recovery."""
 
     def setUp(self) -> None:
         super().setUp()
-        self.ktc = self.harness.load_ktc_stack(num_tools=2, has_heaters=False)
+        self.kambium = self.harness.load_kambium_stack(num_tools=2, has_heaters=False)
         self.harness.connect_and_ready()
-        self.tc = self.ktc.default_toolchanger
-        self.tool0 = self.ktc.all_tools_by_number[0]
-        self.tool1 = self.ktc.all_tools_by_number[1]
+        self.tc = self.kambium.default_toolchanger
+        self.tool0 = self.kambium.all_tools_by_number[0]
+        self.tool1 = self.kambium.all_tools_by_number[1]
 
         # Reset tools to unmounted state
-        self.ktc.active_tool = self.ktc.TOOL_NONE
-        self.tc.selected_tool = self.ktc.TOOL_NONE
+        self.kambium.active_tool = self.kambium.TOOL_NONE
+        self.tc.selected_tool = self.kambium.TOOL_NONE
 
         # Configure physical carriage sensor on toolchanger
-        cfg = self.harness.get_config_wrapper("ktc_toolchanger toolchanger")
-        self.carriage_sensor = KtcSwitchSensor(
+        cfg = self.harness.get_config_wrapper("kmb_toolchanger toolchanger")
+        self.carriage_sensor = KambiumSwitchSensor(
             self.harness.printer,
             cfg,
             "gpio_carriage",
@@ -49,7 +49,7 @@ class TestSafetyInterlocks(KtcTestCase):
         self.assertEqual(self.tc.state, self.tc.StateType.ERROR)
 
         # Recovery via safety unlock
-        self.harness.run_gcode("KTC_SAFETY_UNLOCK")
+        self.harness.run_gcode("KMB_SAFETY_UNLOCK")
         self.assertEqual(self.tc.state, self.tc.StateType.READY)
 
     def test_successful_toolchange_with_sensor(self) -> None:
@@ -66,23 +66,23 @@ class TestSafetyInterlocks(KtcTestCase):
         # Tool dropoff -> switch releases
         self.carriage_sensor._handle_button_event(self.harness.printer.reactor.monotonic(), 0)
         self.tool0.deselect()
-        self.assertEqual(self.tc.selected_tool, self.ktc.TOOL_NONE)
+        self.assertEqual(self.tc.selected_tool, self.kambium.TOOL_NONE)
         self.assertEqual(self.tc.state, self.tc.StateType.READY)
 
 
-class TestTemperatureWaitSafetyInterlocks(KtcTestCase):
-    """Tests that KTC_TEMPERATURE_WAIT_WITH_TOLERANCE aborts immediately on tool drop / safety ERROR."""
+class TestTemperatureWaitSafetyInterlocks(KambiumTestCase):
+    """Tests that KMB_TEMPERATURE_WAIT_WITH_TOLERANCE aborts immediately on tool drop / safety ERROR."""
 
     def setUp(self) -> None:
         super().setUp()
-        self.ktc = self.harness.load_ktc_stack(num_tools=2, has_heaters=True)
+        self.kambium = self.harness.load_kambium_stack(num_tools=2, has_heaters=True)
         self.harness.connect_and_ready()
-        self.tc = self.ktc.default_toolchanger
-        self.tool0 = self.ktc.all_tools_by_number[0]
+        self.tc = self.kambium.default_toolchanger
+        self.tool0 = self.kambium.all_tools_by_number[0]
         self.heater = self.harness.printer.heaters.lookup_heater("extruder")
 
-        cfg = self.harness.get_config_wrapper("ktc_toolchanger toolchanger")
-        self.carriage_sensor = KtcSwitchSensor(
+        cfg = self.harness.get_config_wrapper("kmb_toolchanger toolchanger")
+        self.carriage_sensor = KambiumSwitchSensor(
             self.harness.printer,
             cfg,
             "gpio_carriage",
@@ -95,7 +95,7 @@ class TestTemperatureWaitSafetyInterlocks(KtcTestCase):
         # Engage tool 0 as mounted by machine
         self.carriage_sensor.state = True
         self.tc.selected_tool = self.tool0
-        self.ktc.active_tool = self.tool0
+        self.kambium.active_tool = self.tool0
         self.tc.state = self.tc.StateType.ENGAGED
         self.tool0.state = self.tool0.StateType.ENGAGED
         self.tc.safety.set_mounted_by_machine(True)
@@ -113,7 +113,7 @@ class TestTemperatureWaitSafetyInterlocks(KtcTestCase):
 
         # Temperature wait must abort due to safety error rather than hang waiting for 200C
         with self.assertRaises(Exception) as ctx:
-            self.harness.run_gcode("KTC_TEMPERATURE_WAIT_WITH_TOLERANCE TOOL=0 TOLERANCE=2")
+            self.harness.run_gcode("KMB_TEMPERATURE_WAIT_WITH_TOLERANCE TOOL=0 TOLERANCE=2")
         self.assertIn("ERROR", str(ctx.exception))
         self.assertEqual(self.tc.state, self.tc.StateType.ERROR)
         self.assertEqual(self.tool0.state, self.tool0.StateType.ERROR)
@@ -137,7 +137,7 @@ class TestTemperatureWaitSafetyInterlocks(KtcTestCase):
         reactor.register_timer(trigger_drop, reactor.monotonic() + 0.1)
 
         with self.assertRaises(Exception) as ctx:
-            self.harness.run_gcode("KTC_TEMPERATURE_WAIT_WITH_TOLERANCE TOOL=0 TOLERANCE=2")
+            self.harness.run_gcode("KMB_TEMPERATURE_WAIT_WITH_TOLERANCE TOOL=0 TOLERANCE=2")
         self.assertIn("tool drop", str(ctx.exception).lower())
         self.assertEqual(self.tc.state, self.tc.StateType.ERROR)
         self.assertEqual(self.tool0.state, self.tool0.StateType.ERROR)
@@ -159,7 +159,7 @@ class TestTemperatureWaitSafetyInterlocks(KtcTestCase):
             return reactor.NEVER
         reactor.register_timer(finish_heating, reactor.monotonic() + 0.5)
 
-        self.harness.run_gcode("KTC_TEMPERATURE_WAIT_WITH_TOLERANCE TOOL=0 TOLERANCE=2")
+        self.harness.run_gcode("KMB_TEMPERATURE_WAIT_WITH_TOLERANCE TOOL=0 TOLERANCE=2")
         self.assertEqual(self.tc.state, self.tc.StateType.CHANGING)
         self.tc.safety.end_toolchange()
 

@@ -1,10 +1,10 @@
-# Macros used by KTC have this object states accesible
-## ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) **KTC** - Is always accessible
+# Macros used by Kambium have this object states accesible
+## ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) **Kambium** - Is always accessible
   - `global_offset` - Global offset.
   - `active_tool` - Name of the active tool. Special names are: 'tool_unknown' and 'tool_none'. 
   - `active_tool_n` - Tool Number if any of the active tool. Special numbers are: -2 for 'tool_unknown' and -1 for 'tool_none'. 
   - `saved_fan_speed` - Speed saved at each fanspeedchange to be recovered at Toolchange.
-  - `state` - State of KTC, one of STATE_TYPE.
+  - `state` - State of Kambium, one of STATE_TYPE.
   - `tools` - List of all tool names.
   - `toolchangers` - List of all toolchangers.
   - `params_available` - List of available custom parameters as specified in the configuration file.
@@ -38,8 +38,8 @@
   - `params_available` - List of available custom parameters as specified in the configuration file.
   - `params_*` - parameter in the above list.
 
-## ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) **STATE_TYPE** Constant valuse that the state of  ktc, a tool or toolchanger can have.
-States can be set like: `KTC_SET_STATE TOOLCHANGER={myself.name} STATE=READY`
+## ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) **STATE_TYPE** Constant valuse that the state of  kambium, a tool or toolchanger can have.
+States can be set like: `KMB_SET_STATE TOOLCHANGER={myself.name} STATE=READY`
   - `ERROR` - Toolchanger or tool is in error state.
   - `NOT_CONFIGURED` - Toolchanger or tool is not configured.
   - `CONFIGURING` - Toolchanger or tool is configuring.
@@ -55,4 +55,4 @@ States can be set like: `KTC_SET_STATE TOOLCHANGER={myself.name} STATE=READY`
   - `DESELECTING` - Tool is deselecting.
   - `ENGAGED` - Tollchanger or tool is engaged.
   - `SELECTED` - Tool is selected.
-  - `ACTIVE` - Tool is active as main engaged tool for ktc.
+  - `ACTIVE` - Tool is active as main engaged tool for kambium.

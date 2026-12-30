@@ -1,4 +1,4 @@
-# KTC - Klipper Tool Changer code
+# Kambium - Klipper Tool Changer code
 # Toollock and general Tool support
 #
 # Copyright (C) 2024  Andrei Ignat <andrei@ignat.se>
@@ -10,8 +10,8 @@
 # from enum import unique
 import typing
 from enum import unique
-from .ktc_base import KtcConstantsClass, KtcBaseChangerClass, KtcConfigurableEnum # pylint: disable=relative-beyond-top-level
-from .ktc_safety import KtcSafety # pylint: disable=relative-beyond-top-level
+from .kmb_base import KambiumConstantsClass, KambiumBaseChangerClass, KambiumConfigurableEnum # pylint: disable=relative-beyond-top-level
+from .kmb_safety import KambiumSafety # pylint: disable=relative-beyond-top-level
 
 # Only import these modules in Dev environment. Consult Dev_doc.md for more info.
 if typing.TYPE_CHECKING:
@@ -21,10 +21,10 @@ if typing.TYPE_CHECKING:
     except (ImportError, ValueError):
         from ...klipper.klippy import configfile
         from ...klipper.klippy.extras import gcode_macro as klippy_gcode_macro
-    from . import ktc_tool
+    from . import kmb_tool
 
 @typing.final
-class KtcToolchanger(KtcBaseChangerClass, KtcConstantsClass):
+class KambiumToolchanger(KambiumBaseChangerClass, KambiumConstantsClass):
     """Class initialized for each toolchanger.
     At least one toolchanger will be initialized for each printer.
     A "default_toolchanger" will be initialized if no toolchanger
@@ -34,7 +34,7 @@ class KtcToolchanger(KtcBaseChangerClass, KtcConstantsClass):
         # Most of the function is inherited from the base class.
         super().__init__(config)
 
-        self.safety = KtcSafety(self, config)
+        self.safety = KambiumSafety(self, config)
 
         # When is the toolchanger initialized in relation to printer start and homing.
         self.init_mode = self.InitModeType.get_value_from_configuration(
@@ -49,12 +49,12 @@ class KtcToolchanger(KtcBaseChangerClass, KtcConstantsClass):
         # Load the parent tool if it is defined.
         parent_tool_name = config.get("parent_tool", None)  # type: ignore
         if parent_tool_name is not None and parent_tool_name != "":
-            self.parent_tool = typing.cast('ktc_tool.KtcTool',
+            self.parent_tool = typing.cast('kmb_tool.KambiumTool',
                                            self.printer.load_object(    # type: ignore
-                config, "ktc_tool " + parent_tool_name))  # type: ignore
+                config, "kmb_tool " + parent_tool_name))  # type: ignore
             if self.parent_tool is None:
                 raise config.error(
-                    "parent_tool %s not found for ktc_toolchanger %s."
+                    "parent_tool %s not found for kmb_toolchanger %s."
                     % (parent_tool_name, self.name)
                 )
 
@@ -63,7 +63,7 @@ class KtcToolchanger(KtcBaseChangerClass, KtcConstantsClass):
         return self._selected_tool
 
     @selected_tool.setter
-    def selected_tool(self, value: 'ktc_tool.KtcTool'):
+    def selected_tool(self, value: 'kmb_tool.KambiumTool'):
         if self._selected_tool == value:
             return
         self._selected_tool = value
@@ -118,27 +118,27 @@ class KtcToolchanger(KtcBaseChangerClass, KtcConstantsClass):
                     break
             self.selected_tool = matched_tool if matched_tool is not None else self.TOOL_UNKNOWN
 
-        if self._ktc and self.selected_tool not in self.INVALID_TOOLS:
-            self._ktc.active_tool = self.selected_tool
+        if self._kambium and self.selected_tool not in self.INVALID_TOOLS:
+            self._kambium.active_tool = self.selected_tool
 
         if (self.selected_tool == self.TOOL_UNKNOWN and
             selected_tool_name != self.TOOL_UNKNOWN.name
             ):
             self.log.always(
-                "Initial tool %s not found for ktc_toolchanger %s. Using tool %s."
+                "Initial tool %s not found for kmb_toolchanger %s. Using tool %s."
                 % (selected_tool_name, self.name, self.selected_tool.name)
             )
 
         # Run the init gcode template if it is defined.
         if self._init_gcode != "":
-            self.log.trace(f"Initalizing ktc_toolchanger {self.name}.")
+            self.log.trace(f"Initalizing kmb_toolchanger {self.name}.")
             self.run_gcode_template("_init_gcode")
             # Check that the gcode has changed the state.
             if self.state == self.StateType.CONFIGURED:
                 raise self.config.error(
-                    ("ktc_toolchanger %s: init_gcode did not " % self.name)
+                    ("kmb_toolchanger %s: init_gcode did not " % self.name)
                     + "change the state. Use for example "
-                    + "'KTC_SET_STATE TOOLCHANGER={myself.name} STATE=READY' to "
+                    + "'KMB_SET_STATE TOOLCHANGER={myself.name} STATE=READY' to "
                     + "change the state to READY."
                 )
         else:
@@ -162,7 +162,7 @@ class KtcToolchanger(KtcBaseChangerClass, KtcConstantsClass):
 
             if not disregard_engaged and self.state >= self.StateType.ENGAGED:
                 self.log.always(
-                    "ktc_toolchanger %s is already engaged with tool %s."
+                    "kmb_toolchanger %s is already engaged with tool %s."
                     % (self.name, self.selected_tool.name)
                     + " DISREGARD_ENGAGED is not set. No action taken."
                 )
@@ -177,7 +177,7 @@ class KtcToolchanger(KtcBaseChangerClass, KtcConstantsClass):
                 self.state == self.StateType.INITIALIZING):
                 raise self.config.error(
                     ("engage_gcode did not change the state. Use for example "
-                    + "'KTC_SET_STATE TOOLCHANGER={myself.name} STATE=ENGAGED' to "
+                    + "'KMB_SET_STATE TOOLCHANGER={myself.name} STATE=ENGAGED' to "
                     + "change the state to ENGAGED. Or ERROR if it failed.")
                 )
             elif self.state == self.StateType.ERROR:
@@ -186,12 +186,12 @@ class KtcToolchanger(KtcBaseChangerClass, KtcConstantsClass):
                 )
 
             self.log.changer_stats[self.name].engages += 1
-            self.log.trace(f"ktc_toolchanger.engage(): Setting state to {self.state}.")
+            self.log.trace(f"kmb_toolchanger.engage(): Setting state to {self.state}.")
         except Exception as e:
             self.state = self.StateType.ERROR
-            # self._ktc.state = self.StateType.ERROR
+            # self._kambium.state = self.StateType.ERROR
             raise self.printer.command_error(
-                "Engage failed for ktc_toolchanger %s with error: %s" 
+                "Engage failed for kmb_toolchanger %s with error: %s" 
                 % (self.name, e)) from e
 
     def disengage(self, disregard_disengaged=True):
@@ -208,7 +208,7 @@ class KtcToolchanger(KtcBaseChangerClass, KtcConstantsClass):
 
             if not disregard_disengaged and self.state == self.StateType.READY:
                 self.log.always(
-                    "ktc_toolchanger %s is already disengaged with tool %s."
+                    "kmb_toolchanger %s is already disengaged with tool %s."
                     % (self.name, self.selected_tool.name)
                     + " DISREGARD_DISENGAGED is not set. No action taken."
                 )
@@ -224,7 +224,7 @@ class KtcToolchanger(KtcBaseChangerClass, KtcConstantsClass):
                 raise self.config.error(
                     ("disengage_gcode did not "
                     + "change the state. Use for example "
-                    + "'KTC_SET_STATE TOOLCHANGER={myself.name} STATE=READY' to "
+                    + "'KMB_SET_STATE TOOLCHANGER={myself.name} STATE=READY' to "
                     + "change the state to READY. Or ERROR if it failed.")
                 )
             elif self.state == self.StateType.ERROR:
@@ -233,22 +233,22 @@ class KtcToolchanger(KtcBaseChangerClass, KtcConstantsClass):
                 )
 
             self.log.changer_stats[self.name].disengages += 1
-            self.log.trace("ktc_toolchanger.engage(): Setting state to %s." % self.state)
+            self.log.trace("kmb_toolchanger.engage(): Setting state to %s." % self.state)
         except Exception as e:
             self.state = self.StateType.ERROR
-            # self._ktc.state = self.StateType.ERROR
+            # self._kambium.state = self.StateType.ERROR
             raise self.printer.command_error(
-                "Disengage failed for ktc_toolchanger %s with error: %s" %
+                "Disengage failed for kmb_toolchanger %s with error: %s" %
                 (self.name, e))
 
-    @KtcBaseChangerClass.state.setter
+    @KambiumBaseChangerClass.state.setter
     def state(self, value):
-        super(KtcBaseChangerClass, type(self)).state.fset(self, value)  # type: ignore
-        if self._ktc.propagate_state:
-            self._ktc.state = value
+        super(KambiumBaseChangerClass, type(self)).state.fset(self, value)  # type: ignore
+        if self._kambium.propagate_state:
+            self._kambium.state = value
 
         if value == self.StateType.ERROR:
-            self.log.always("KTC Toolchanger %s is now in error state." % self.name)
+            self.log.always("Kambium Toolchanger %s is now in error state." % self.name)
 
     def get_status(self, eventtime=None):   # pylint: disable=unused-argument
         selected_tool_name = self.selected_tool.name if getattr(self, "selected_tool", None) is not None else ""
@@ -268,7 +268,7 @@ class KtcToolchanger(KtcBaseChangerClass, KtcConstantsClass):
         return status
 
     @unique
-    class InitModeType(str, KtcConfigurableEnum):
+    class InitModeType(str, KambiumConfigurableEnum):
         """Constants for the initialization mode of the toolchanger.
         Inherits from str so it can be JSON serializable."""
         MANUAL = "manual"
@@ -276,7 +276,7 @@ class KtcToolchanger(KtcBaseChangerClass, KtcConstantsClass):
         ON_FIRST_USE = "on_first_use"
 
     @unique
-    class InitOrderType(str, KtcConfigurableEnum):
+    class InitOrderType(str, KambiumConfigurableEnum):
         """Constants for the initialization order of the toolchanger."""
         INDEPENDENT  = "independent"
         AFTER_PARENT_SELECTED = "after_parent_selected"
@@ -286,4 +286,4 @@ def load_config_prefix(config):
     """Load the toolchanger object with the given config.
     This is called by Klipper to initialize the toolchanger object."""
 
-    return KtcToolchanger(config)
+    return KambiumToolchanger(config)

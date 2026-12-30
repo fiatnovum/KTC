@@ -1,2 +1,2 @@
-# Unit tests for KTC
+# Unit tests for Kambium
 
