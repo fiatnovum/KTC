@@ -142,7 +142,12 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
     def select(self, final_selected=False):
         try:
             self.log.always("Kambium Tool %s Selecting." % self.name)
-            at = self._kambium.active_tool
+            root_tc = self.get_root_toolchanger()
+            is_primary = self.toolchanger.is_primary_platform() if self.toolchanger else True
+            if is_primary:
+                at = self._kambium.active_tool
+            else:
+                at = root_tc.active_tool if root_tc is not None else self.TOOL_UNKNOWN
 
             # Check if homed
             self._kambium.confirm_ready_for_toolchange(self)
@@ -165,18 +170,21 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
                 if len(self.extruder.heaters) > 0:
                     self.set_heaters(heater_state=HeaterStateType.ACTIVE)
 
-                # Put all other active heaters in standby.
-                for heater in ( heater for heater in self._kambium.all_heaters.values()
-                                if heater.state == HeaterStateType.ACTIVE
-                                and heater.name not in self.extruder.heater_names()):
-                    heater.state = HeaterStateType.STANDBY
+                # Put all other active heaters in standby only on the primary platform
+                # or when selecting a tool that has heaters.
+                if is_primary or len(self.extruder.heaters) > 0:
+                    for heater in ( heater for heater in self._kambium.all_heaters.values()
+                                    if heater.state == HeaterStateType.ACTIVE
+                                    and heater.name not in self.extruder.heater_names()):
+                        heater.state = HeaterStateType.STANDBY
 
-                # If another tool is selected it needs to be deselected first.
-                if at is not self.TOOL_NONE:
+                # If another tool is selected on the same root platform, deselect it first.
+                # Tools on other root platforms are left untouched.
+                if at not in self.INVALID_TOOLS and at.get_root_toolchanger() == root_tc:
                     # If the new tool is on the same toolchanger as the current tool.
                     if self.toolchanger == at.toolchanger:
                         at.deselect()
-                    # If on different toolchanger:
+                    # If on different toolchanger within the same root platform:
                     else:
                         # First deselect all tools recursively.
                         # Only if force_deselect_when_parent_deselects is True for the tool.
@@ -243,7 +251,10 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
                 # Restore fan if has a fan.
                 self._kambium.tool_fan_speed_set(self, self._kambium.saved_fan_speed)
 
-                self._kambium.active_tool = self
+                if root_tc is not None:
+                    root_tc.active_tool = self
+                if is_primary:
+                    self._kambium.active_tool = self
                 self.log.track_tool_selected_start(self)
                 self.state = self.StateType.ACTIVE
 
@@ -310,7 +321,12 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
                         + "indicate it is deselected successfully. Or ERROR if it failed.")
                     )
 
-            self._kambium.active_tool = self.TOOL_NONE  # Dropoff successfull
+            root_tc = self.get_root_toolchanger()
+            is_primary = self.toolchanger.is_primary_platform() if self.toolchanger else True
+            if is_primary:
+                self._kambium.active_tool = self.TOOL_NONE  # Dropoff successfull
+            if root_tc is not None and root_tc.active_tool == self:
+                root_tc.active_tool = self.TOOL_NONE
             if self.toolchanger:
                 self.toolchanger.selected_tool = self.toolchanger.TOOL_NONE
             self.log.track_tool_deselecting_end(
@@ -412,11 +428,14 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
             else [0.0, 0.0, 0.0]
         )
         toolchanger_name = self.toolchanger.name if getattr(self, "toolchanger", None) is not None else ""
+        root_tc = self.get_root_toolchanger()
         status = {
             "name": self.name,
             "number": self.number,
             "state": self.state,
             "toolchanger": toolchanger_name,
+            "root_toolchanger": root_tc.name if root_tc is not None else "",
+            "tool_chain": [t.name for t in self.get_tool_chain()],
             "fans": self.fans,
             "offset": [offset[i] + global_offset[i] for i in range(3)],
             "heater_names": [heater.name for heater in self.extruder.heaters],

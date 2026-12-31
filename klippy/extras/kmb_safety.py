@@ -282,6 +282,19 @@ class KambiumSafety:
 
         return False
 
+    def _is_primary_platform(self) -> bool:
+        """Returns True if this safety controller's toolchanger belongs to the primary platform."""
+        return self.toolchanger.is_primary_platform()
+
+    def _set_kambium_active_tool(self, tool):
+        """Updates kmb.active_tool only when this toolchanger is on the primary platform.
+        Always updates the root platform's own active_tool tracker."""
+        root_tc = self.toolchanger.get_root_toolchanger()
+        if root_tc is not None and tool is not None:
+            root_tc.active_tool = tool
+        if self._is_primary_platform() and self.toolchanger._kambium:
+            self.toolchanger._kambium.active_tool = tool
+
     def handle_sensor_change(
         self,
         eventtime: float,
@@ -294,7 +307,11 @@ class KambiumSafety:
 
         tc_state = self.toolchanger.state
         active_tool = self.toolchanger.selected_tool
-        if (active_tool in self.toolchanger.INVALID_TOOLS or active_tool is None) and self.toolchanger._kambium:
+        if (
+            (active_tool in self.toolchanger.INVALID_TOOLS or active_tool is None)
+            and self._is_primary_platform()
+            and self.toolchanger._kambium
+        ):
             active_tool = self.toolchanger._kambium.active_tool
 
         target_tool = tool if tool is not None else active_tool
@@ -344,8 +361,7 @@ class KambiumSafety:
                 tool_name = tool_obj.name if tool_obj and tool_obj not in self.toolchanger.INVALID_TOOLS else "unknown"
 
                 self.toolchanger.selected_tool = self.toolchanger.TOOL_NONE
-                if self.toolchanger._kambium:
-                    self.toolchanger._kambium.active_tool = self.toolchanger.TOOL_NONE
+                self._set_kambium_active_tool(self.toolchanger.TOOL_NONE)
 
                 if self.toolchanger.state != self.toolchanger.StateType.ERROR:
                     self.toolchanger.state = self.toolchanger.StateType.READY
@@ -413,8 +429,7 @@ class KambiumSafety:
                 # Tool reconnected after error / tool drop
                 if tool_obj and tool_obj not in self.toolchanger.INVALID_TOOLS:
                     self.toolchanger.selected_tool = tool_obj
-                    if self.toolchanger._kambium:
-                        self.toolchanger._kambium.active_tool = tool_obj
+                    self._set_kambium_active_tool(tool_obj)
                     tool_obj.state = self.toolchanger.StateType.ERROR
 
                 msg = (
@@ -435,8 +450,7 @@ class KambiumSafety:
                 # Manual mount onto carriage
                 if tool_obj and tool_obj not in self.toolchanger.INVALID_TOOLS:
                     self.toolchanger.selected_tool = tool_obj
-                    if self.toolchanger._kambium:
-                        self.toolchanger._kambium.active_tool = tool_obj
+                    self._set_kambium_active_tool(tool_obj)
                     tool_obj.state = self.toolchanger.StateType.ENGAGED
                     self.toolchanger.state = self.toolchanger.StateType.ENGAGED
 
@@ -639,7 +653,11 @@ class KambiumSafety:
             elif persisted_name == self.toolchanger.TOOL_NONE.name.lower():
                 self.toolchanger.selected_tool = self.toolchanger.TOOL_NONE
 
-        if (tool in self.toolchanger.INVALID_TOOLS or tool is None) and self.toolchanger._kambium:
+        if (
+            (tool in self.toolchanger.INVALID_TOOLS or tool is None)
+            and self._is_primary_platform()
+            and self.toolchanger._kambium
+        ):
             tool = self.toolchanger._kambium.active_tool
 
         is_present = self.query_tool_present(tool)
@@ -711,8 +729,15 @@ class KambiumSafety:
             self.toolchanger.state = self.toolchanger.StateType.ERROR
             if tool and tool not in self.toolchanger.INVALID_TOOLS:
                 tool.state = tool.StateType.ERROR
-            if self.toolchanger._kambium and tool and tool not in self.toolchanger.INVALID_TOOLS:
-                self.toolchanger._kambium.active_tool = tool
+                root_tc = self.toolchanger.get_root_toolchanger()
+                if root_tc is not None:
+                    root_tc.active_tool = tool
+                if (
+                    self.toolchanger.restore_active_tool_on_boot
+                    and self._is_primary_platform()
+                    and self.toolchanger._kambium
+                ):
+                    self.toolchanger._kambium.active_tool = tool
 
             self._schedule_reboot_action(msg, "_on_reboot_tool_attached_gcode", tool, delay)
         elif is_present is False and tool not in self.toolchanger.INVALID_TOOLS and tool is not None:
@@ -729,7 +754,14 @@ class KambiumSafety:
 
             self.toolchanger.state = self.toolchanger.StateType.ERROR
             tool.state = tool.StateType.ERROR
-            if self.toolchanger._kambium:
+            root_tc = self.toolchanger.get_root_toolchanger()
+            if root_tc is not None:
+                root_tc.active_tool = tool
+            if (
+                self.toolchanger.restore_active_tool_on_boot
+                and self._is_primary_platform()
+                and self.toolchanger._kambium
+            ):
                 self.toolchanger._kambium.active_tool = tool
             self._schedule_reboot_action(msg, "_on_tool_change_error_gcode", tool, delay)
 
@@ -862,8 +894,7 @@ class KambiumSafety:
             if self.toolchanger.selected_tool not in self.toolchanger.INVALID_TOOLS:
                 self.toolchanger.selected_tool.state = self.toolchanger.StateType.ENGAGED
                 self.toolchanger.state = self.toolchanger.StateType.ENGAGED
-                if self.toolchanger._kambium:
-                    self.toolchanger._kambium.active_tool = self.toolchanger.selected_tool
+                self._set_kambium_active_tool(self.toolchanger.selected_tool)
                 msg = (
                     f"Kambium SAFETY: Unlocked '{self.toolchanger.name}'. "
                     f"Tool '{self.toolchanger.selected_tool.name}' is attached (ENGAGED). "
@@ -879,8 +910,7 @@ class KambiumSafety:
             # Sensor confirms no tool attached, or no sensor is configured and software state was TOOL_NONE
             self.toolchanger.selected_tool = self.toolchanger.TOOL_NONE
             self.toolchanger.state = self.toolchanger.StateType.READY
-            if self.toolchanger._kambium:
-                self.toolchanger._kambium.active_tool = self.toolchanger.TOOL_NONE
+            self._set_kambium_active_tool(self.toolchanger.TOOL_NONE)
             msg = (
                 f"Kambium SAFETY: Unlocked '{self.toolchanger.name}'. "
                 "Carriage empty (TOOL_NONE, READY). Ready for tool selection."
@@ -1057,7 +1087,11 @@ def register_commands(kambium: "kmb.Kambium"):
             if tool is None and tc:
                 if tc.selected_tool not in tc.INVALID_TOOLS and tc.selected_tool is not None:
                     tool = tc.selected_tool
-                elif kambium.active_tool not in kambium.INVALID_TOOLS and kambium.active_tool is not None:
+                elif (
+                    tc.is_primary_platform()
+                    and kambium.active_tool not in kambium.INVALID_TOOLS
+                    and kambium.active_tool is not None
+                ):
                     tool = kambium.active_tool
 
             if not tc or not getattr(tc, "safety", None):

@@ -54,12 +54,12 @@ Must be done as one coordinated change across `kmb_base.py`, `kmb_toolchanger.py
 ### Phase 5A: Multi-Platform Forest & Platform-Scoped Lifecycle
 Depends on **Phase 4** for clean per-platform state. Pure tree/state change with no offset-math or live motion changes:
 
-- [ ] **Allow multiple root toolchangers (forest model)** — Relax the single-root check in `kmb.py` (`_config_default_toolchanger`) so multiple toolchangers may have `parent_tool is None`. Each root toolchanger represents an independent motion platform; `default_toolchanger` remains the fallback/primary when none is specified.
-- [ ] **Iterate all root toolchangers in tree walkers** — Update `_recursive_configure_inherited_attributes()`, `_recursive_initialize_toolchangers()`, and `traverse_tools_from_deepest()` (used by `deselect_all_tools()`) in `kmb.py` to iterate over **all** root toolchangers instead of starting only from `self.default_toolchanger`.
-- [ ] **Track active tool per root platform & add boot-restore flag** — Keep each platform’s mounted tool state independent (persisted per platform). Add a per-platform flag controlling boot state restore / setting `kmb.active_tool` at boot (defaults to `True` **only** for `default_toolchanger`, `False` for secondary root platforms).
-- [ ] **Guard `kmb.active_tool` in `kmb_safety.py`** — Apply the same primary-platform rule when a secondary platform mounts, dismounts, or unlocks a tool so it does not overwrite `kmb.active_tool`.
-- [ ] **Scope cross-toolchanger deselection to the same root platform** — Update `KambiumTool.select()` in `kmb_tool.py` so selecting a tool on another root platform (e.g., a bedplate changer) does not deselect the mounted tool on a different platform (e.g., the toolhead changer). Keep deselection scoped strictly to the **same root platform** (not `offset_group`).
-- [ ] **Add chain traversal helpers** — Implement `get_root_toolchanger()` and `get_tool_chain()` on tools/toolchangers and reuse them across lifecycle and status code.
+- [x] **Allow multiple root toolchangers (forest model)** — Relax the single-root check in `kmb.py` (`_config_default_toolchanger`) so multiple toolchangers may have `parent_tool is None`. Each root toolchanger represents an independent motion platform; `default_toolchanger` remains the fallback/primary when none is specified.
+- [x] **Iterate all root toolchangers in tree walkers** — Update `_recursive_configure_inherited_attributes()`, `_recursive_initialize_toolchangers()`, and `traverse_tools_from_deepest()` (used by `deselect_all_tools()`) in `kmb.py` to iterate over **all** root toolchangers instead of starting only from `self.default_toolchanger`.
+- [x] **Track active tool per root platform & add boot-restore flag** — Keep each platform’s mounted tool state independent (persisted per platform). Add a per-platform flag controlling boot state restore / setting `kmb.active_tool` at boot (defaults to `True` **only** for `default_toolchanger`, `False` for secondary root platforms).
+- [x] **Guard `kmb.active_tool` in `kmb_safety.py`** — Apply the same primary-platform rule when a secondary platform mounts, dismounts, or unlocks a tool so it does not overwrite `kmb.active_tool`.
+- [x] **Scope cross-toolchanger deselection to the same root platform** — Update `KambiumTool.select()` in `kmb_tool.py` so selecting a tool on another root platform (e.g., a bedplate changer) does not deselect the mounted tool on a different platform (e.g., the toolhead changer). Keep deselection scoped strictly to the **same root platform** (not `offset_group`).
+- [x] **Add chain traversal helpers** — Implement `get_root_toolchanger()` and `get_tool_chain()` on tools/toolchangers and reuse them across lifecycle and status code.
 
 ---
 

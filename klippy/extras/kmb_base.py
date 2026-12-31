@@ -583,6 +583,33 @@ class KambiumBaseChangerClass(KambiumBaseClass):
     def _get_type_for_persistent_state(self) -> str:
         return "kmb_toolchanger_" + self.name.lower()
 
+    def get_root_toolchanger(self) -> 'KambiumBaseChangerClass':
+        """Walk parent_tool links upward and return the root toolchanger for this platform."""
+        node: 'KambiumBaseChangerClass' = self
+        visited: set[int] = set()
+        while node.parent_tool is not None:
+            if id(node) in visited:
+                raise ValueError(f"Cycle detected in toolchanger hierarchy at '{node.name}'.")
+            visited.add(id(node))
+            parent_tc = node.parent_tool.toolchanger
+            if parent_tc is None:
+                break
+            node = parent_tc
+        return node
+
+    def get_tool_chain(self) -> list['KambiumBaseToolClass']:
+        """Return the ancestor tool chain from root down to parent_tool (empty for root)."""
+        if self.parent_tool is None:
+            return []
+        return self.parent_tool.get_tool_chain()
+
+    def is_primary_platform(self) -> bool:
+        """Return True if this toolchanger belongs to the primary (default) root platform."""
+        kambium = self._kambium
+        if kambium is None or kambium.default_toolchanger is None:
+            return True
+        return self.get_root_toolchanger() == kambium.default_toolchanger
+
 class KambiumBaseToolClass(KambiumBaseClass):
     '''Base class for tools. Contains common methods and properties.'''
     def __init__(self, config: "configfile.ConfigWrapper",
@@ -603,6 +630,29 @@ class KambiumBaseToolClass(KambiumBaseClass):
 
     def _get_type_for_persistent_state(self) -> str:
         return "kmb_tool_" + self.name.lower()
+
+    def get_root_toolchanger(self) -> typing.Optional['kmb_toolchanger.KambiumToolchanger']:
+        """Return the root toolchanger for this tool's platform, or None if unattached."""
+        if self.toolchanger is None:
+            return None
+        return self.toolchanger.get_root_toolchanger()
+
+    def get_tool_chain(self) -> list['KambiumBaseToolClass']:
+        """Return the tool chain from the root platform tool down to self."""
+        if self in KambiumConstantsClass.INVALID_TOOLS:
+            return []
+        chain: list['KambiumBaseToolClass'] = []
+        visited: set[int] = set()
+        node: typing.Optional['KambiumBaseToolClass'] = self
+        while node is not None and node not in KambiumConstantsClass.INVALID_TOOLS:
+            if id(node) in visited:
+                raise ValueError(f"Cycle detected in tool hierarchy at '{node.name}'.")
+            visited.add(id(node))
+            chain.append(node)
+            tc = node.toolchanger
+            node = tc.parent_tool if tc is not None else None
+        chain.reverse()
+        return chain
 
     @KambiumBaseClass.state.setter
     def state(self, value):

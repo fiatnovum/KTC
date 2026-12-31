@@ -131,8 +131,9 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
         ############################
         # Configure inherited parameters
         self.run_with_profile(self.configure_inherited_params)
-        self.run_with_profile(
-            self._recursive_configure_inherited_attributes, self.default_toolchanger)
+        for root_tc in self.get_root_toolchangers():
+            self.run_with_profile(
+                self._recursive_configure_inherited_attributes, root_tc)
 
         # Control that all tools and toolchangers are configured.
         if self._state < self.StateType.CONFIGURED:
@@ -173,11 +174,12 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
 
     def _handle_ready(self):
         """This method is called when the printer is ready to print."""
-        # Initialize all toolchangers that have init_mode == ON_START.
-        self._recursive_initialize_toolchangers(
-            self.default_toolchanger,
-            self.default_toolchanger.__class__.InitModeType.ON_START,
-        )
+        # Initialize all toolchangers that have init_mode == ON_START across all root platforms.
+        for root_tc in self.get_root_toolchangers():
+            self._recursive_initialize_toolchangers(
+                root_tc,
+                root_tc.__class__.InitModeType.ON_START,
+            )
         self._register_tool_gcode_commands()
 
         # Check extended tool safety on reboot across all toolchangers
@@ -254,15 +256,11 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
             )
 
         # Add all toolchangers to the list of all toolchangers.
+        # Multiple root toolchangers (parent_tool is None) are allowed; each
+        # represents an independent motion platform.
         tc: "kmb_toolchanger.KambiumToolchanger"
         for tc in dict(self.printer.lookup_objects("kmb_toolchanger")).values():
             self.all_toolchangers[tc.name] = tc
-            # Check so all toolchangers besides the default toolchanger have a parent tool.
-            if self.default_toolchanger != tc and tc.parent_tool is None:
-                raise self.config.error(
-                    "Toolchanger %s has no parent_tool while it is not the default toolchanger."
-                    % tc.name
-                )
 
     def _config_tools(self):
         """
@@ -291,7 +289,8 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
                     )
 
         for tc in self.all_toolchangers.values():
-            self._tools_having_tc[tc.parent_tool] = tc
+            if tc.parent_tool is not None:
+                self._tools_having_tc[tc.parent_tool] = tc
 
         for tool in (self.TOOL_NONE, self.TOOL_UNKNOWN):
             self.all_tools[tool.name] = tool
@@ -386,6 +385,9 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
         if self._active_tool.toolchanger is not None:
             if self._active_tool.toolchanger.selected_tool != tool:
                 self._active_tool.toolchanger.selected_tool = tool  # type: ignore # subclassing
+            root_tc = self._active_tool.get_root_toolchanger()
+            if root_tc is not None and root_tc == self.default_toolchanger:
+                root_tc.active_tool = tool
 
         self.log.trace("kmb.active_tool set to: " + tool.name)
 
@@ -601,7 +603,11 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
             def deselect(tool: "kmb_tool.KambiumTool"):
                 if (
                     tool not in self.INVALID_TOOLS
-                    and tool.state == self.StateType.SELECTED
+                    and tool.state in (
+                        self.StateType.SELECTED,
+                        self.StateType.ACTIVE,
+                        self.StateType.ENGAGED,
+                    )
                 ):
                     tool.deselect()
 
@@ -1067,6 +1073,7 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
             "state": self.state,
             "tools": list(self.all_tools.keys()) if getattr(self, "all_tools", None) is not None else [],
             "toolchangers": list(self.all_toolchangers.keys()) if getattr(self, "all_toolchangers", None) is not None else [],
+            "root_toolchangers": [tc.name for tc in self.get_root_toolchangers()],
             "TOOL_NONE": tool_none_name,
             "TOOL_UNKNOWN": tool_unknown_name,
             "params_available": str(self.params.keys()),
@@ -1204,6 +1211,17 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
             toolchanger = self.default_toolchanger
         return toolchanger
 
+    def get_root_toolchangers(self) -> list["kmb_toolchanger.KambiumToolchanger"]:
+        """Return all root toolchangers (parent_tool is None), with default_toolchanger first."""
+        roots = [
+            tc for tc in self.all_toolchangers.values()
+            if tc.parent_tool is None
+        ]
+        if self.default_toolchanger in roots:
+            roots.remove(self.default_toolchanger)
+            roots.insert(0, self.default_toolchanger)
+        return roots
+
     def traverse_tools_from_deepest(self, func):
         def _get_nested_tools(self: Kambium, toolchanger: "kmb_toolchanger.KambiumToolchanger"):
             nested_tools = []
@@ -1222,8 +1240,9 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
             else:
                 func(item)
 
-        nested_tools = _get_nested_tools(self, self.default_toolchanger)
-        _recursive_traverse_tools(self, nested_tools, func)
+        for root_tc in self.get_root_toolchangers():
+            nested_tools = _get_nested_tools(self, root_tc)
+            _recursive_traverse_tools(self, nested_tools, func)
 
     @staticmethod
     def tool_fan_speed_set(tool: "kmb_tool.KambiumTool", speed: float):
