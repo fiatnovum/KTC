@@ -401,7 +401,11 @@ class KambiumBaseClass:
         context["STATE_TYPE"] = self.StateType
         if extra_context:
             context.update(extra_context)
-        template.run_gcode_from_command(context)
+        mutex = self.gcode.get_mutex() if hasattr(self.gcode, "get_mutex") else None
+        if mutex is not None and not mutex.test():
+            self.gcode.run_script(template.render(context))
+        else:
+            template.run_gcode_from_command(context)
         return True
 
     @staticmethod

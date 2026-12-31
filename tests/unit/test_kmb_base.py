@@ -189,6 +189,30 @@ class TestKambiumBase(KambiumTestCase):
         )
         self.assertEqual(captured[-1], f"0:{tool.toolchanger.name}")
 
+    def test_run_gcode_template_acquires_mutex_when_unheld(self) -> None:
+        """Verify run_gcode_template uses run_script when G-code mutex is not held."""
+        from unittest import mock
+
+        kambium = self.harness.load_kambium_stack(num_tools=1)
+        self.harness.connect_and_ready()
+        tool0 = kambium.all_tools_by_number[0]
+        tool0._tool_select_gcode = "M117 Test"
+        tool0._compile_gcode_templates()
+
+        fake_mutex = mock.Mock()
+        fake_mutex.test.return_value = False
+        with mock.patch.object(tool0.gcode, "get_mutex", return_value=fake_mutex, create=True), \
+             mock.patch.object(tool0.gcode, "run_script") as mock_run_script:
+            tool0.run_gcode_template(template_attr="_tool_select_gcode")
+        mock_run_script.assert_called_once_with("M117 Test")
+
+        fake_mutex.test.return_value = True
+        template = tool0._gcode_templates["_tool_select_gcode"]
+        with mock.patch.object(tool0.gcode, "get_mutex", return_value=fake_mutex, create=True), \
+             mock.patch.object(template, "run_gcode_from_command") as mock_run_from_cmd:
+            tool0.run_gcode_template(template_attr="_tool_select_gcode")
+        self.assertEqual(mock_run_from_cmd.call_count, 1)
+
 
 if __name__ == "__main__":
     unittest.main()
