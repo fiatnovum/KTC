@@ -284,7 +284,7 @@ class KambiumToolsCalibrate(KambiumBaseClass, KambiumConstantsClass):
     def locate_sensor(
         self, gcmd, probe_x=True, probe_y=True, probe_z=True
     ):
-        self.probe_multi_axis.last_probe_stats.clear()
+        self.probe_multi_axis.reset_stats()
         toolhead = self.printer.lookup_object("toolhead")
         position = toolhead.get_position()
 
@@ -637,6 +637,10 @@ class PrinterProbeMultiAxis:
         if pin_params["invert"] or pin_params["pullup"]:
             raise pins.error("Can not pullup/invert probe virtual endstop")
         return self.mcu_probe
+
+    def reset_stats(self):
+        """Clear recorded probe repeatability statistics."""
+        self.last_probe_stats.clear()
 
     def get_lift_speed(self, gcmd=None):
         if gcmd is not None:

@@ -115,11 +115,7 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
                 heater_settings = KambiumHeaterSettings.from_string(heater_string)
                 self.extruder.heaters.append(heater_settings)
                 # Initialize the heater if first time used.
-                if heater_settings.name not in self._kambium.all_heaters:
-                    self._kambium.all_heaters[heater_settings.name] = (
-                        self.printer.load_object(
-                        self.config, "kmb_heater " + heater_settings.name)
-                    )
+                self._kambium.register_heater(self.config, heater_settings.name)
 
         # Extended tool safety sensors fallback
         if self.tool_present_pin and self.tool_present_sensor is None:

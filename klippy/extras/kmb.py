@@ -277,7 +277,7 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
                 continue
             if tool.toolchanger is None:
                 tool.toolchanger = self.default_toolchanger
-            tool.toolchanger.tools[tool.name] = tool
+            tool.toolchanger.register_tool(tool)
             self.all_tools[tool.name] = tool
 
             if tool.number is not None:
@@ -1115,6 +1115,14 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
                 f"Printer is not homed for toolchange: "
                 f"Required axis '{tool.requires_axis_homed}' not homed for kmb_tool '{tool.name}'."
             )
+
+    def register_heater(self, config: "configfile.ConfigWrapper", heater_name: str):
+        """Ensure a kmb_heater object is loaded and registered in all_heaters."""
+        if heater_name not in self.all_heaters:
+            self.all_heaters[heater_name] = self.printer.load_object(
+                config, "kmb_heater " + heater_name
+            )
+        return self.all_heaters[heater_name]
 
     def get_tool_by_name(self, tool_name: str) -> typing.Optional["kmb_tool.KambiumTool"]:
         """Looks up a tool by name case-insensitively."""

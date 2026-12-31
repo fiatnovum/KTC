@@ -78,6 +78,10 @@ class KambiumToolchanger(KambiumBaseChangerClass, KambiumConstantsClass):
         self._selected_tool = value
         self.persistent_state_set("selected_tool", value.name)
 
+    def register_tool(self, tool: 'kmb_tool.KambiumTool'):
+        """Register a tool with this toolchanger."""
+        self.tools[tool.name] = tool
+
     def configure_inherited_params(self):
         super().configure_inherited_params()
         self.safety.configure_inherited_params()
