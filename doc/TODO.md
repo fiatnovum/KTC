@@ -51,38 +51,60 @@ Must be done as one coordinated change across `kmb_base.py`, `kmb_toolchanger.py
 
 ---
 
-### Phase 5: Multi-Platform Forest & Internal Offset Application (Implement together)
-Depends on **Phase 4** for clean per-platform state. Should be implemented together as a single feature behind an opt-in flag:
+### Phase 5A: Multi-Platform Forest & Platform-Scoped Lifecycle
+Depends on **Phase 4** for clean per-platform state. Pure tree/state change with no offset-math or live motion changes:
 
 - [ ] **Allow multiple root toolchangers (forest model)** — Relax the single-root check in `kmb.py` (`_config_default_toolchanger`) so multiple toolchangers may have `parent_tool is None`. Each root toolchanger represents an independent motion platform; `default_toolchanger` remains the fallback/primary when none is specified.
-- [ ] **Track active tool & offset per root platform** — Keep each platform’s mounted tool state and offset stack private from other platforms (persisted per platform) and expose public methods to access offsets. At boot, only the `default_toolchanger` (or designated primary platform) sets `kmb.active_tool` so initializing secondary platforms doesn't overwrite it.
-- [ ] **Scope cross-toolchanger deselection to the same platform / `offset_group`** — Update `KambiumTool.select()` in `kmb_tool.py` so selecting a tool on another root platform (e.g., a bedplate changer) does not deselect the mounted tool on a different platform (e.g., the toolhead changer).
+- [ ] **Iterate all root toolchangers in tree walkers** — Update `_recursive_configure_inherited_attributes()`, `_recursive_initialize_toolchangers()`, and `traverse_tools_from_deepest()` (used by `deselect_all_tools()`) in `kmb.py` to iterate over **all** root toolchangers instead of starting only from `self.default_toolchanger`.
+- [ ] **Track active tool per root platform & add boot-restore flag** — Keep each platform’s mounted tool state independent (persisted per platform). Add a per-platform flag controlling boot state restore / setting `kmb.active_tool` at boot (defaults to `True` **only** for `default_toolchanger`, `False` for secondary root platforms).
+- [ ] **Guard `kmb.active_tool` in `kmb_safety.py`** — Apply the same primary-platform rule when a secondary platform mounts, dismounts, or unlocks a tool so it does not overwrite `kmb.active_tool`.
+- [ ] **Scope cross-toolchanger deselection to the same root platform** — Update `KambiumTool.select()` in `kmb_tool.py` so selecting a tool on another root platform (e.g., a bedplate changer) does not deselect the mounted tool on a different platform (e.g., the toolhead changer). Keep deselection scoped strictly to the **same root platform** (not `offset_group`).
+- [ ] **Add chain traversal helpers** — Implement `get_root_toolchanger()` and `get_tool_chain()` on tools/toolchangers and reuse them across lifecycle and status code.
+
+---
+
+### Phase 5B: Offset Groups & Computed `global_offset`
+Pure offset math and status exposure; testable in unit tests before touching Klipper motion:
+
 - [ ] **Arbitrate overlapping axes via `offset_group` + `offset_axes`** — Give each root toolchanger:
   - `offset_axes` (default `XYZ`; e.g., `Z` for a bedplate changer, `XYZ` for a toolhead changer).
   - `offset_group` (string label; default shared group for backward compatibility).
   - Platforms in the **same** `offset_group` are mutually exclusive (only the most recently activated platform contributes).
   - Platforms in **different** `offset_group`s are additive (contributions sum per axis, even when axes overlap).
   - Example: bedplate (`group: bed`, `axes: Z`, `+0.12`) + toolhead (`group: head`, `axes: XYZ`, `[1.0, -0.5, -0.25]`) → final `[1.0, -0.5, -0.13]`.
-- [ ] **Add chain traversal & effective offset helpers** — Implement `get_root_toolchanger()`, `get_tool_chain()`, and `get_effective_offset(tool)` where:
+- [ ] **Add effective offset helper & convert `kmb.global_offset` to computed read-only property** — Implement `get_effective_offset(tool)` where:
   - `tool.offset` is always local to its immediate parent toolchanger (and `tc.offset` holds any optional platform/toolchanger base offset).
-  - Remove `KMB_GLOBAL_OFFSET_SAVE` in `kmb.py` (and `TOOL=global` handling in `kmb_tools_calibrate.py`), and do not add a per-platform `global_offset`.
+  - Do not add a per-platform `global_offset`.
   - Platform effective offset = `sum(node.offset for node in chain)` masked to `offset_axes`.
   - Convert `kmb.global_offset` from a persisted list to a **computed read-only property**: the final arbitrated `[x, y, z]` offset applied to Klipper across all active `offset_group`s.
   - Reuse these helpers in `get_status()`, calibration, and offset application.
+- [ ] **Deprecate/migrate persisted `global_offset` & `init_global_offset`** — Remove `KMB_GLOBAL_OFFSET_SAVE` (and `set_global_offset()`) in `kmb.py`, `TOOL=global` handling in `kmb_tools_calibrate.py`, and `init_global_offset` in `kmb_base.py`. If an existing saved `global_offset` is found in `kambium_variables.cfg`, **log a warning and migrate it once into `default_toolchanger.offset`**.
+- [ ] **Expose offset hierarchy to G-code macros** — Expose local, per-platform/group, and computed `kmb.global_offset` values via `get_status()` to help with calibration routines or special cases.
+
+---
+
+### Phase 5C: Internal `gcode_move` Transform & Phase-Scoped Macro Hooks
+Gated behind `apply_tool_offset: False` (default `False` for migration safety, inheritable). Isolated here for safe hardware testing and rollback:
+
 - [ ] **Internal `gcode_move` transform offset applier (`move_transform`)** — Add a lightweight `gcode_move.set_move_transform()` wrapper (chaining cleanly with `bed_mesh` / `skew_correction` via `next_transform`) instead of using `SET_GCODE_OFFSET`:
   - Keeps Kambium's offset orthogonal to Klipper's `gcode_move.homing_position` so user babystepping, `SET_GCODE_OFFSET Z=0`, and `RESTORE_GCODE_STATE` cannot wipe or drift Kambium's applied offset.
   - Swapping offset frames (tool/bedplate change or `KMB_DISABLE_OFFSET`) updates the active offset atomically and calls `gcode_move.reset_last_position()`.
-  - Register upstream of `bed_mesh` / `skew_correction` so mesh lookups use true nozzle XY coordinates.
+  - **Wrap order note:** In Klipper, the *last* registered transform wraps the previous one (`G-code → last.move() → prev.move() → toolhead.move()`). Register **after** `bed_mesh` / `skew_correction` so Kambium applies its offset *before* mesh lookup (true nozzle XY coordinates) and reverses it after on `get_position()`.
+- [ ] **Phase-scoped offset hooks** — Under `apply_tool_offset`:
+  - Allow users in `SELECT_TOOL`, `DESELECT_TOOL`, `TOOLCHANGE`, and other related macros to use `KMB_DISABLE_OFFSET` with per-axis and per-scope/group/platform override capability. Use `try/finally` around macro execution so an error mid-macro restores the previous offset frame. Default scope is `SELECT_TOOL`.
+  - Allow users to apply offsets from any scope, toolchanger, tool, `offset_group`, or computed `global` via `KMB_TOOL_OFFSET_APPLY` with optional axis parameters (`X`, `Y`, `Z`; defaults to all axes). All offset math stays internal using the tree/group model.
+  - If no offset frame is explicitly applied in the macro, default to the offset stack frame from the tool currently being selected/deselected/toolchanged.
+
+---
+
+### Phase 5D: `[probe]` Offset Sync & Calibration Macro Hooks
+Independent add-on; does not block Phases 5A–5C:
+
 - [ ] **Kambium-to-`[probe]` offset sync** — Add an opt-in binding (e.g., `sync_probe_offsets` / `probe_offset_tool`) so a calibrated probe tool's `kmb_tool.offset` (measured relative to a common reference like Nudge) is automatically supplied to Klipper's `[probe]` `get_offsets()` at runtime:
   - Eliminates manually copying calibrated probe offsets from Kambium into `[probe]` in `printer.cfg` for `BED_MESH_CALIBRATE`, `QGL`, and `Z_TILT`.
   - Document and apply the explicit sign/frame mapping between Kambium's reference offset and Klipper's `[probe]` `x_offset` / `y_offset` / `z_offset` convention.
   - Keep bedplate Z calculation reading `probe_tool.offset` directly from Kambium so all offsets share one reference origin.
-- [ ] **Phase-scoped offset hooks with opt-in flag** — Gate behind `apply_tool_offset: False` (default `False` for migration safety, inheritable):
-  - Allow users in `SELECT_TOOL`, `DESELECT_TOOL`, `TOOLCHANGE`, and other related macros to use `KMB_DISABLE_OFFSET` with per-axis and per-scope/group/platform override capability. Use `try/finally` around macro execution so an error mid-macro restores the previous offset frame. Default scope is `SELECT_TOOL`.
-  - Allow users to apply offsets from any scope, toolchanger, tool, `offset_group`, or computed `global` via `KMB_TOOL_OFFSET_APPLY` with optional axis parameters (`X`, `Y`, `Z`; defaults to all axes). All offset math stays internal using the tree/group model.
-  - If no offset frame is explicitly applied in the macro, default to the offset stack frame from the tool currently being selected/deselected/toolchanged.
-- [ ] Expose inheritable calibration macros so the user still decides how to probe and calculate offsets per system (documenting sign convention so additive Z offsets across groups don't cancel out).
-- [ ] Expose local, per-platform/group, and computed `kmb.global_offset` values to gcode macros to help with calibration routines or special cases.
+- [ ] **Expose inheritable calibration macros** — Let the user decide how to probe and calculate offsets per system (documenting sign convention so additive Z offsets across groups don't cancel out).
 
 ---
 
