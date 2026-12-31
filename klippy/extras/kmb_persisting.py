@@ -28,7 +28,7 @@ if typing.TYPE_CHECKING:
     from . import kmb_log
 
 # Constant values moved here to avoid circular imports
-KAMBIUM_SAVE_VARIABLES_FILENAME = "~/kambium_variables.cfg"
+KAMBIUM_SAVE_VARIABLES_FILENAME = "kambium_variables.cfg"
 KAMBIUM_SAVE_VARIABLES_DELAY = 10
 
 class KambiumPersisting:
@@ -39,7 +39,18 @@ class KambiumPersisting:
             config, "kmb_log"
         ))
 
-        self.filename = os.path.expanduser(config.get("filename", KAMBIUM_SAVE_VARIABLES_FILENAME))
+        raw_filename = os.path.expanduser(config.get("filename", KAMBIUM_SAVE_VARIABLES_FILENAME))
+        if os.path.isabs(raw_filename):
+            self.filename = raw_filename
+        else:
+            config_file = self.printer.get_start_args().get("config_file")
+            if not config_file:
+                raise config.error(
+                    "Unable to resolve relative kmb_persisting filename '%s': "
+                    "Klipper start_args['config_file'] is not set." % (raw_filename,)
+                )
+            config_dir = os.path.dirname(os.path.abspath(config_file))
+            self.filename = os.path.join(config_dir, raw_filename)
 
         self.content = {}
         self.ready_to_save = False
@@ -54,6 +65,9 @@ class KambiumPersisting:
         self.printer.register_event_handler("klippy:disconnect", self.disconnect)
 
         try:
+            target_dir = os.path.dirname(os.path.abspath(self.filename))
+            if target_dir:
+                os.makedirs(target_dir, exist_ok=True)
             if not os.path.exists(self.filename):
                 open(self.filename, "w", encoding="utf-8").close()
             self.load_content()

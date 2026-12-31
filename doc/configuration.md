@@ -261,15 +261,26 @@ Requires one kmb_tool section for each tool to be used. Only the section name is
 
 ```
 
-## ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) Log and persistance
+## ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) Log and persistence
 
-Kambium uses it's owm logging module that creates a file named "kmb.log".
+Kambium uses its own logging module that creates a file named `kmb.log`.
 
-Persistant options are saved in a file named "kambium_variables.cfg" and does not require any conflicting configurations of Klippers "varaibles.cfg" file.
+Persistent options are saved in `kambium_variables.cfg` inside the same folder as your active `printer.cfg` (so it stays visible and backed up alongside the rest of your Klipper configuration) and does not conflict with Klipper's `variables.cfg` file.
 
-The log module needs no referenced in the configuration if using default options while the persistance module has no options.
+> [!IMPORTANT]
+> **Change from original KTC:** Original KTC saved its variables file in the user's home directory (`~/ktc_variables.cfg` / `~/kambium_variables.cfg`). Kambium defaults to `kambium_variables.cfg` **relative to the active config directory** (`printer.cfg`'s folder) with **no automatic fallback** to `~/`. If you are migrating from KTC, move your existing variables file into your config folder or explicitly set `filename:` under `[kmb_persisting]`.
 
-```
+The log and persistence modules require no configuration when using the defaults.
+
+```ini
+[kmb_persisting]
+#filename = kambium_variables.cfg
+#   Path to the persistent variables file.
+#   Relative paths are resolved relative to the folder containing printer.cfg
+#   (e.g. 'kambium/vars.cfg' -> '<config_dir>/kambium/vars.cfg').
+#   Absolute paths or paths starting with '~/' are used as-is.
+#   No fallback to '~/' is performed if the file does not exist.
+
 [kmb_log]
 #log_level = 1
 #   Determines the amount of logging displayed on the console.
@@ -292,7 +303,7 @@ The log module needs no referenced in the configuration if using default options
 Configures automated multi-tool nozzle offset calibration using a physical contact probe switch (e.g. sexbolt, 3-axis switch, or nudge probe).
 
 > [!NOTE]
-> Offsets calibrated with `KMB_TOOL_CALIBRATE_OFFSET` / `KMB_TOOL_CALIBRATE_SAVE` are saved directly to Kambium runtime objects and persistent variables (`~/kambium_variables.cfg`) without requiring firmware restarts.
+> Offsets calibrated with `KMB_TOOL_CALIBRATE_OFFSET` / `KMB_TOOL_CALIBRATE_SAVE` are saved directly to Kambium runtime objects and persistent variables (`<config_dir>/kambium_variables.cfg`) without requiring firmware restarts.
 
 ```ini
 [kmb_tools_calibrate]

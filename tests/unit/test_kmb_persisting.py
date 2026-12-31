@@ -105,6 +105,43 @@ class TestKambiumPersisting(KambiumTestCase):
         leftover_tmp = [f for f in os.listdir(self.harness.temp_dir) if f.startswith(".kambium_vars_")]
         self.assertEqual(leftover_tmp, [])
 
+    def test_default_filename_relative_to_config_dir(self) -> None:
+        """Verify omitted filename resolves to <config_dir>/kambium_variables.cfg."""
+        config_dir = os.path.join(self.harness.temp_dir, "custom_config")
+        os.makedirs(config_dir, exist_ok=True)
+        self.harness.printer.start_args["config_file"] = os.path.join(config_dir, "printer.cfg")
+        self.harness.file_config.sections["kmb_persisting"] = {}
+        cfg = self.harness.get_config_wrapper("kmb_persisting")
+
+        persisting = KambiumPersisting(cfg)
+        expected_path = os.path.join(config_dir, "kambium_variables.cfg")
+        self.assertEqual(persisting.filename, expected_path)
+        self.assertTrue(os.path.exists(expected_path))
+
+    def test_relative_filename_creates_subdirectory(self) -> None:
+        """Verify relative filename resolves under config dir and creates parent directories."""
+        config_dir = os.path.join(self.harness.temp_dir, "printer_cfg")
+        self.harness.printer.start_args["config_file"] = os.path.join(config_dir, "printer.cfg")
+        self.harness.file_config.sections["kmb_persisting"] = {
+            "filename": "kambium/vars.cfg",
+        }
+        cfg = self.harness.get_config_wrapper("kmb_persisting")
+
+        persisting = KambiumPersisting(cfg)
+        expected_path = os.path.join(config_dir, "kambium", "vars.cfg")
+        self.assertEqual(persisting.filename, expected_path)
+        self.assertTrue(os.path.exists(expected_path))
+
+    def test_relative_filename_errors_without_config_file(self) -> None:
+        """Verify relative filename raises a config error when config_file start arg is missing."""
+        self.harness.printer.start_args.pop("config_file", None)
+        self.harness.file_config.sections["kmb_persisting"] = {}
+        cfg = self.harness.get_config_wrapper("kmb_persisting")
+
+        with self.assertRaises(Exception) as ctx:
+            KambiumPersisting(cfg)
+        self.assertIn("config_file", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

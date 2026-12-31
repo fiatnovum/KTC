@@ -22,7 +22,7 @@
   ## ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) Tool Offset Calibration Commands (`kmb_tools_calibrate`)
 
 > [!NOTE]
-> Supports physical contact probe switches (e.g. sexbolt, nudge probe) for automated multi-tool nozzle offset calibration. Saved offsets automatically sync to Kambium persistent storage (`~/kambium_variables.cfg`) without requiring firmware restarts.
+> Supports physical contact probe switches (e.g. sexbolt, nudge probe) for automated multi-tool nozzle offset calibration. Saved offsets automatically sync to Kambium persistent storage (`<config_dir>/kambium_variables.cfg`) without requiring firmware restarts.
 
   | Command | Description |
   | ------- | ----------- |
