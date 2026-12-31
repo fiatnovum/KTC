@@ -636,5 +636,8 @@ class KambiumConstantsClass:
         KambiumBaseToolClass(name="tool_none",
                          number=TOOL_NONE_N,
                          config = None))         # type: ignore
-    TOOL_NONE._state = TOOL_UNKNOWN._state = KambiumBaseClass.StateType.CONFIGURED  # pylint: disable=protected-access
     INVALID_TOOLS = (TOOL_UNKNOWN, TOOL_NONE, None)
+
+
+KambiumConstantsClass.TOOL_NONE.state = KambiumBaseClass.StateType.CONFIGURED
+KambiumConstantsClass.TOOL_UNKNOWN.state = KambiumBaseClass.StateType.CONFIGURED

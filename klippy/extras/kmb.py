@@ -354,7 +354,7 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
         super().configure_inherited_params()
         # Get Offset from persistent storage
         self.global_offset = self.persistent_state.get("global_offset", self.global_offset)
-        self._state = self.StateType.CONFIGURED
+        KambiumBaseClass.state.fset(self, self.StateType.CONFIGURED)  # type: ignore
 
     @property
     def active_tool(self) -> KambiumBaseToolClass:
