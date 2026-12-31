@@ -9,7 +9,6 @@
 # This file may be distributed under the terms of the GNU GPLv3 license.
 #
 
-from __future__ import annotations  # To reference the class itself in type hints
 import logging, logging.handlers, re
 import threading, queue, time, dataclasses
 import math, os.path, copy, operator
@@ -472,7 +471,7 @@ class KambiumLog:
 
     def _sum_tool_stats_for_changer(
         self, changer_name: str, since_print_start=False
-    ) -> ToolStatisticsClass:
+    ) -> 'ToolStatisticsClass':
         """Add up all tool stats for a changer and return a dict with the sum.
         If since_print_start is True, subtract the print stats from the total stats"""
 
