@@ -58,6 +58,7 @@ _TOOL_HELP = "\n [TOOL: Tool name] or [T: Tool number]"
 
 
 class Kambium(KambiumBaseClass, KambiumConstantsClass):
+    _allows_global_offset_init: bool = True
 
     def __init__(self, config: "configfile.ConfigWrapper"):
         super().__init__(config)

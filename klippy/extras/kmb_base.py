@@ -110,6 +110,8 @@ class KambiumConfigurableEnum(Enum):
 
 class KambiumBaseClass:
     """Base class for Kambium. Contains common methods and properties."""
+    _allows_global_offset_init: bool = False
+
     def __init__(self, config: "configfile.ConfigWrapper"): # type: ignore
         self.config = typing.cast('configfile.ConfigWrapper', config)
         self.name: str = ""
@@ -239,7 +241,7 @@ class KambiumBaseClass:
                 init = init.strip().lower()
                 if 'offset' in init:
                     try:
-                        if init == "init_global_offset" and self.__class__.__name__ != "Kambium":
+                        if init == "init_global_offset" and not self._allows_global_offset_init:
                             raise ValueError(
                                 "init_global_offset is only valid for the topmost Kambium object.")
                         elif init != "init_global_offset" and init != "init_offset":
@@ -305,17 +307,8 @@ class KambiumBaseClass:
         if self.offset is None:
             self.offset = [0.0, 0.0, 0.0]
 
-        #  Set the parent object
-        if isinstance(self, KambiumBaseToolClass):
-            parent = self.toolchanger
-        elif isinstance(self, KambiumBaseChangerClass):
-            parent = self.parent_tool
-            if parent is None:
-                parent = typing.cast('kmb.Kambium', self.printer.lookup_object("kmb"))
-        elif isinstance(self, KambiumBaseClass):
-            parent = self
-        else:
-            raise ValueError("Can't configure inherited parameters for object: " + str(type(self)))
+        #  Set the parent object via subclass hook
+        parent = self._inheritance_parent()
 
         if self != parent:
             # Set the parameters from the parent object if they are not set.
@@ -496,17 +489,29 @@ class KambiumBaseClass:
             raise ValueError("Invalid state value: " + str(value)) from e
 
 
+    def _inheritance_parent(self):
+        """Return the parent object to inherit configuration parameters from."""
+        return self
+
+    def _ensure_persistent(self):
+        if getattr(self, "_kambium_persistent", None) is None:
+            self._kambium_persistent: 'kmb_persisting.KambiumPersisting' = (  # type: ignore # pylint: disable=attribute-defined-outside-init
+                self.printer.lookup_object("kmb_persisting")
+            )
+
     @property
     def persistent_state(self) -> dict:
         '''Return a copy of the persistent state from file.
         Is initialized inside _handle_connect.
         Use persistent_state_set to set the state.'''
+        self._ensure_persistent()
         c = self._get_type_for_persistent_state()
         v: dict = self._kambium_persistent.get_section("State")
         return v.get(c, {})
 
     def persistent_state_set(self, key: str, value: typing.Any):
         '''Set the persistent state for the object. Use persistent_state to get the state.'''
+        self._ensure_persistent()
         c = self._get_type_for_persistent_state()
 
         state: dict = self._kambium_persistent.get_section("State").get(c, {})
@@ -515,18 +520,7 @@ class KambiumBaseClass:
         self._kambium_persistent.save_value(c, state, "State", True)
 
     def _get_type_for_persistent_state(self) -> str:
-        if self._kambium_persistent is None:
-            self._kambium_persistent: 'kmb_persisting.KambiumPersisting' = (  # type: ignore # pylint: disable=attribute-defined-outside-init
-                self.printer.lookup_object("kmb_persisting")
-            )
-        if isinstance(self, KambiumBaseToolClass):
-            return "kmb_tool_" + self.name.lower()
-        elif isinstance(self, KambiumBaseChangerClass):
-            return "kmb_toolchanger_" + self.name.lower()
-        elif isinstance(self, KambiumBaseClass):
-            return "kmb"
-        else:
-            raise ValueError(f"Can't get persistent state for object: {type(self)}")
+        return "kmb"
 
     @staticmethod
     def is_float(value: str) -> bool:
@@ -583,6 +577,14 @@ class KambiumBaseChangerClass(KambiumBaseClass):
         self._disengage_gcode_template: klippy_gcode_macro.GCodeMacro = None # type: ignore
         self.safety: 'kmb_safety.KambiumSafety' = None # type: ignore
 
+    def _inheritance_parent(self):
+        if self.parent_tool is not None:
+            return self.parent_tool
+        return typing.cast('kmb.Kambium', self.printer.lookup_object("kmb"))
+
+    def _get_type_for_persistent_state(self) -> str:
+        return "kmb_toolchanger_" + self.name.lower()
+
 class KambiumBaseToolClass(KambiumBaseClass):
     '''Base class for tools. Contains common methods and properties.'''
     def __init__(self, config: "configfile.ConfigWrapper",
@@ -597,6 +599,12 @@ class KambiumBaseToolClass(KambiumBaseClass):
         self.extruder = KambiumToolExtruder(self)
         self.tool_present_sensor: typing.Optional['kmb_safety.KambiumSwitchSensor'] = None
         self.dock_sensor: typing.Optional['kmb_safety.KambiumSwitchSensor'] = None
+
+    def _inheritance_parent(self):
+        return self.toolchanger
+
+    def _get_type_for_persistent_state(self) -> str:
+        return "kmb_tool_" + self.name.lower()
 
     @KambiumBaseClass.state.setter
     def state(self, value):
