@@ -244,13 +244,7 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
 
             if final_selected and self.state == self.StateType.SELECTED:
                 # Restore fan if has a fan.
-                for fan in self.fans:
-                    self.gcode.run_script_from_command(
-                        "SET_FAN_SPEED FAN="
-                        + fan[0]
-                        + " SPEED="
-                        + str(self._kambium.saved_fan_speed * float(fan[1]))
-                    )
+                self._kambium.tool_fan_speed_set(self, self._kambium.saved_fan_speed)
 
                 self._kambium.active_tool = self
                 self.log.track_tool_selected_start(self)

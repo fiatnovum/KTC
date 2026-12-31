@@ -1224,7 +1224,7 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
                     tool.printer.lookup_object("fan_generic " + fan[0], None),
                 )
                 if generic_fan:
-                    generic_fan.fan.set_speed_from_command(speed)
+                    generic_fan.fan.set_speed_from_command(speed * float(fan[1]))
                 else:
                     tool.log.always(
                         f"set_and_save_fan_speed: T{tool.name}: "
