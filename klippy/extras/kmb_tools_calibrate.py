@@ -13,6 +13,7 @@
 from __future__ import annotations
 import collections
 import enum
+import inspect
 import logging
 import math
 import typing
@@ -641,11 +642,16 @@ class PrinterProbeMultiAxis:
             return gcmd.get_float("LIFT_SPEED", self.lift_speed, above=0.0)
         return self.lift_speed
 
-    def _probe(self, speed, axis, sense, max_distance):
+    def _probe(self, speed, axis, sense, max_distance, gcmd):
         phoming = self.printer.lookup_object("homing")
         pos = self._get_target_position(axis, sense, max_distance)
         try:
-            epos = phoming.probing_move(self.mcu_probe[axis], pos, speed)
+            if "gcmd" in inspect.signature(phoming.probing_move).parameters:
+                epos = phoming.probing_move(
+                    self.mcu_probe[axis], pos, speed, gcmd=gcmd
+                )
+            else:
+                epos = phoming.probing_move(self.mcu_probe[axis], pos, speed)
         except self.printer.command_error as e:
             reason = str(e)
             if "Timeout during endstop homing" in reason:
@@ -738,7 +744,7 @@ class PrinterProbeMultiAxis:
         positions = []
         while len(positions) < sample_count:
             # Probe position
-            pos = self._probe(speed, axis, sense, max_distance)
+            pos = self._probe(speed, axis, sense, max_distance, gcmd)
             self.tools_calibrate.log_trace(
                 f"kmb_tools_calibrate: run_probe result {probe_start=} {pos=}"
             )
