@@ -264,14 +264,14 @@ For each toolchanger. If no such section is defined a toolchanger named default_
 #   Each platform still persists and restores its own selected_tool/active_tool.
 
 #offset_group = default
-#   Arbitration group label for root platforms.
-#   Platforms in the SAME offset_group are mutually exclusive (only the most
-#   recently activated platform contributes to kmb.global_offset).
+#   Arbitration group label (can be set on any toolchanger).
+#   At the top level (kmb), root toolchangers in the SAME offset_group are mutually
+#   exclusive (only the most recently activated contributes to kmb.global_offset).
 #   Platforms in DIFFERENT offset_groups are additive (contributions sum per axis).
 
 #offset_axes = XYZ
-#   Subset of X, Y, Z contributed by this root platform (e.g. 'Z' for a bedplate
-#   changer, 'XYZ' for a toolhead changer).
+#   Subset of X, Y, Z applied to this toolchanger's effective_offset (can be set
+#   on any toolchanger, root or nested — e.g. 'Z' for a bedplate changer).
 #   Example: bedplate (group: bed, axes: Z, +0.12) + toolhead (group: head,
 #   axes: XYZ, [1.0, -0.5, -0.25]) -> kmb.global_offset = [1.0, -0.5, -0.13].
 

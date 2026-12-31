@@ -19,15 +19,12 @@
   - `number` - Tool number.
   - `state` - State of the tool, one of STATE_TYPE.
   - `toolchanger` - Name of toolchanger this tool is on.
-  - `root_toolchanger` - Name of the root platform toolchanger this tool belongs to.
   - `tool_chain` - List of tool names from the root platform down to this tool.
-  - `offset_group` - `offset_group` label of this tool's root platform.
-  - `offset_axes` - `offset_axes` mask of this tool's root platform (e.g. `XYZ`, `Z`).
   - `heater_names` - List of heaters this tool has.
   - `heater_state` - Current state for the tools heaters. 0 = off, 1 = standby temperature, 2 = active temperature.
   - `fans` - List of fans this tool has.
   - `offset` - Tool's local offset as `[X, Y, Z]` relative to its immediate parent toolchanger.
-  - `effective_offset` - Sum of local offsets along this tool's chain (including ancestor toolchangers and tools), masked to the root platform's `offset_axes`.
+  - `effective_offset` - Bottom-up sum of this tool's local `offset` plus its child toolchanger's `effective_offset` (if any). Does not include parent masks, groups, or roots; use `toolchanger.effective_offset` or `kmb.global_offset` for masked/combined offsets.
   - `heater_active_temp` - Temperature to set when in active mode.
   - `heater_standby_temp` - Temperature to set when in standby mode.
   - `heater_active_to_standby_delay` - Time in seconds from setting temperature to standby that the temperature actualy changes. Use 0.1 to change imediatley to standby temperature.
@@ -44,9 +41,9 @@
   - `root_toolchanger` - Name of the root platform toolchanger (same as `name` for root toolchangers).
   - `restore_active_tool_on_boot` - Whether restoring a mounted tool at boot sets `kmb.active_tool`.
   - `offset` - Base local `[X, Y, Z]` offset of this toolchanger.
-  - `effective_offset` - Effective offset of this platform's active tool, masked to `offset_axes`.
-  - `offset_group` - Arbitration group label of this platform.
-  - `offset_axes` - Axis mask (`X`, `Y`, `Z` subset) applied to this platform's effective offset.
+  - `effective_offset` - Bottom-up `(offset + selected_tool.effective_offset)` masked to this toolchanger's `offset_axes` (`[0, 0, 0]` when no tool is selected).
+  - `offset_group` - Arbitration group label for this toolchanger (can be set on any toolchanger; arbitrated across root toolchangers by `kmb`).
+  - `offset_axes` - Axis mask (`X`, `Y`, `Z` subset) applied to this toolchanger's `effective_offset` (can be set on any toolchanger).
   - `init_mode` - When this toolchanger is initialized: 'manual', 'on_start' or 'on_first_use'
   - `state` - State of the toolchanger, one of STATE_TYPE.
   - `tools` - List of all tool names attached to this toolchanger.

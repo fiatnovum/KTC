@@ -180,8 +180,10 @@ class TestMultiPlatformForest(KambiumTestCase):
         self.assertEqual(kambium.TOOL_NONE.get_tool_chain(), [])
 
         self.assertEqual(sub_0.get_status()["tool_chain"], ["t1", "sub_0"])
-        self.assertEqual(sub_0.get_status()["root_toolchanger"], "head_tc")
-        self.assertEqual(plate_a.get_status()["root_toolchanger"], "bed_tc")
+        self.assertNotIn("root_toolchanger", sub_0.get_status())
+        self.assertNotIn("root_toolchanger", plate_a.get_status())
+        self.assertEqual(sub_tc.get_status()["root_toolchanger"], "head_tc")
+        self.assertEqual(bed_tc.get_status()["root_toolchanger"], "bed_tc")
 
     def test_boot_restore_flag_defaults_and_active_tool_isolation(self) -> None:
         """restore_active_tool_on_boot defaults True only for primary platform."""

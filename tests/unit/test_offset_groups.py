@@ -113,15 +113,17 @@ class TestOffsetGroupsAndMigration(KambiumTestCase):
         kambium, head_tc, bed_tc, t0, plate_pei, _, _ = self._build_platforms()
 
         t0.set_offset([1.0, -0.5, -0.25])
-        plate_pei.set_offset([99.0, -42.0, 0.12])  # XY must be masked out by offset_axes: Z
+        plate_pei.set_offset([99.0, -42.0, 0.12])  # XY must be masked out by bed_tc offset_axes: Z
 
-        self.assertEqual(kambium.get_effective_offset(plate_pei), [0.0, 0.0, 0.12])
+        # Tool itself is blind to bed_tc's offset_axes mask
+        self.assertEqual(plate_pei.effective_offset, [99.0, -42.0, 0.12])
         self.assertEqual(kambium.global_offset, [0.0, 0.0, 0.0])
 
         t0.select(final_selected=True)
         self.assertEqual(kambium.global_offset, [1.0, -0.5, -0.25])
 
         plate_pei.select(final_selected=True)
+        self.assertEqual(bed_tc.effective_offset, [0.0, 0.0, 0.12])
         self.assertEqual(kambium.global_offset, [1.0, -0.5, -0.13])
 
         # Verify status hierarchy exposure
@@ -132,11 +134,12 @@ class TestOffsetGroupsAndMigration(KambiumTestCase):
 
         plate_status = plate_pei.get_status()
         self.assertEqual(plate_status["offset"], [99.0, -42.0, 0.12])
-        self.assertEqual(plate_status["effective_offset"], [0.0, 0.0, 0.12])
+        self.assertEqual(plate_status["effective_offset"], [99.0, -42.0, 0.12])
         self.assertNotIn("platform_offset", plate_status)
         self.assertNotIn("global_offset", plate_status)
-        self.assertEqual(plate_status["offset_group"], "bed")
-        self.assertEqual(plate_status["offset_axes"], "Z")
+        self.assertNotIn("offset_group", plate_status)
+        self.assertNotIn("offset_axes", plate_status)
+        self.assertNotIn("root_toolchanger", plate_status)
 
         bed_status = bed_tc.get_status()
         self.assertEqual(bed_status["effective_offset"], [0.0, 0.0, 0.12])
@@ -170,8 +173,8 @@ class TestOffsetGroupsAndMigration(KambiumTestCase):
         head_tc.active_tool = t0
         self.assertEqual(kambium.global_offset, [1.0, 2.0, 3.0])
 
-    def test_nested_chain_effective_offset_includes_toolchangers(self) -> None:
-        """get_effective_offset() sums toolchanger and tool offsets along the full chain."""
+    def test_nested_chain_bubbles_bottom_up_with_nested_mask(self) -> None:
+        """Offsets bubble bottom-up; any toolchanger (including nested) can apply offset_axes."""
         kambium, head_tc, bed_tc, t0, plate_pei, sub_tc, sub_0 = self._build_platforms(
             with_nested_under_head=True,
         )
@@ -181,7 +184,21 @@ class TestOffsetGroupsAndMigration(KambiumTestCase):
         sub_tc.set_offset([0.0, 0.5, 0.0])
         sub_0.set_offset([0.2, 0.0, -0.1])
 
-        self.assertEqual(kambium.get_effective_offset(sub_0), [1.7, 2.5, -0.1])
+        t0.select()
+        sub_0.select(final_selected=True)
+        # Unmasked bottom-up chain
+        self.assertEqual(sub_0.effective_offset, [0.2, 0.0, -0.1])
+        self.assertEqual(sub_tc.effective_offset, [0.2, 0.5, -0.1])
+        self.assertEqual(t0.effective_offset, [1.2, 2.5, -0.1])
+        self.assertEqual(head_tc.effective_offset, [1.7, 2.5, -0.1])
+        self.assertEqual(kambium.global_offset, [1.7, 2.5, -0.1])
+
+        # Applying offset_axes mask on the nested toolchanger masks before bubbling up
+        sub_tc.offset_axes = "Z"
+        self.assertEqual(sub_tc.effective_offset, [0.0, 0.0, -0.1])
+        self.assertEqual(t0.effective_offset, [1.0, 2.0, -0.1])
+        self.assertEqual(head_tc.effective_offset, [1.5, 2.0, -0.1])
+        self.assertEqual(kambium.global_offset, [1.5, 2.0, -0.1])
 
     def test_legacy_global_offset_migrates_once_into_default_toolchanger(self) -> None:
         """Persisted kmb.global_offset migrates once into default_toolchanger.offset with warning."""

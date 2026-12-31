@@ -398,34 +398,23 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
         ]
 
     def get_effective_offset(
-        self, tool: typing.Optional[KambiumBaseToolClass]
+        self, node: typing.Optional[KambiumBaseClass]
     ) -> list[float]:
-        """Compute the effective offset for a tool: sum(node.offset) along its chain
-        (including ancestor toolchangers and tools), masked to the root platform's offset_axes."""
-        if tool is None or tool in self.INVALID_TOOLS:
+        """Return the bottom-up effective offset for a tool or toolchanger."""
+        if node is None or node in self.INVALID_TOOLS:
             return [0.0, 0.0, 0.0]
-        total = [0.0, 0.0, 0.0]
-        for tool_node in tool.get_tool_chain():
-            tc_node = tool_node.toolchanger
-            if tc_node is not None and tc_node.offset is not None:
-                for i in range(3):
-                    total[i] += float(tc_node.offset[i])
-            if tool_node.offset is not None:
-                for i in range(3):
-                    total[i] += float(tool_node.offset[i])
-        root_tc = tool.get_root_toolchanger()
-        axes = root_tc.offset_axes if root_tc is not None else "XYZ"
-        return [round(v, 6) for v in self.mask_offset_to_axes(total, axes)]
+        return list(node.effective_offset)
 
     def get_active_offset_groups(self) -> dict[str, dict[str, typing.Any]]:
-        """Arbitrate active root platforms by offset_group.
+        """Arbitrate active root toolchangers by offset_group.
 
-        Within the same offset_group, only the most recently activated platform
-        with a mounted tool contributes. Across different groups, contributions sum.
+        Within the same offset_group, only the most recently activated root
+        toolchanger with a selected tool contributes. Across different groups,
+        contributions sum per axis.
         """
         winners: dict[str, "kmb_toolchanger.KambiumToolchanger"] = {}
         for root_tc in self.get_root_toolchangers():
-            if root_tc.active_tool in self.INVALID_TOOLS:
+            if root_tc.selected_tool in self.INVALID_TOOLS:
                 continue
             group = root_tc.offset_group
             prev = winners.get(group)
@@ -438,7 +427,7 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
                 "toolchanger": root_tc.name,
                 "active_tool": root_tc.active_tool.name,
                 "offset_axes": root_tc.offset_axes,
-                "offset": self.get_effective_offset(root_tc.active_tool),
+                "offset": root_tc.effective_offset,
             }
         return result
 
