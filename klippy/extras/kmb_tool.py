@@ -8,6 +8,15 @@
 
 from __future__ import annotations
 import typing, operator
+
+# Ensure sibling kmb_*.py modules resolve when loaded from klippy/plugins/
+if __package__:
+    import os as _os, sys as _sys
+    _pkg = _sys.modules.get(__package__)
+    _dir = _os.path.dirname(_os.path.abspath(__file__))
+    if _pkg is not None and hasattr(_pkg, "__path__") and _dir not in _pkg.__path__:
+        _pkg.__path__.append(_dir)
+
 from .kmb_base import (     # pylint: disable=relative-beyond-top-level
     KambiumBaseToolClass,
     KambiumConstantsClass,
