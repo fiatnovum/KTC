@@ -71,30 +71,40 @@ When not specified they will be initialized with the default value as below.
 ```
 #engage_gcode = ""
 #   Macro name or G-code to run when 'KMB_TOOLCHANGER_ENGAGE' runs for a kmb_toolchanger.
-#   The toolchanger state is set to 'ENGAGING' at the begining and
-#     the code here needs to change it to 'ENGAGED' or 'ERROR'.
+#   The toolchanger state is set to 'ENGAGING' before running and automatically
+#     transitions to 'ENGAGED' on success when propagate_state is True.
+#     The macro may still override the state (for example to 'ERROR').
+#     When propagate_state is False, the macro must set the final state via KMB_SET_STATE.
 
 #disengage_gcode
 #   Macro name or G-code to run when 'KMB_TOOLCHANGER_DISENGAGE' runs for a kmb_toolchanger.
-#   The toolchanger state is set to 'DISENGAGING' at the begining and
-#     the code here needs to change it to 'READY' or 'ERROR'.
+#   The toolchanger state is set to 'DISENGAGING' before running and automatically
+#     transitions to 'READY' on success when propagate_state is True.
+#     The macro may still override the state (for example to 'ERROR').
+#     When propagate_state is False, the macro must set the final state via KMB_SET_STATE.
 
 #init_gcode = ""
 #   Macro name or G-code to run when 'KMB_TOOLCHANGER_INITIALIZE' runs for a kmb_toolchanger.
-#   The toolchanger state is set to 'INITIALIZING' at the begining and
-#     the code here needs to change it to 'INITIALIZED', 'READY' or 'ERROR'.
+#   The toolchanger state is set to 'INITIALIZING' before running and automatically
+#     transitions to 'READY' on success when propagate_state is True.
+#     The macro may still override the state (for example to 'INITIALIZED' or 'ERROR').
+#     When propagate_state is False, the macro must set the final state via KMB_SET_STATE.
 
 #tool_select_gcode = ""
 #   Macro name or G-code to run when selecting a tool,
 #     for example 'KMB_T' runs for a kmb_tool.
-#   The toolchanger state is set to 'SELECTING' at the begining and
-#     the code here needs to change it to 'SELECTED' or 'ERROR'.
+#   The tool state is set to 'SELECTING' before running and automatically
+#     transitions to 'SELECTED' (or 'ACTIVE' for the final tool) on success when
+#     propagate_state is True. The macro may still override the state (for example to 'ERROR').
+#     When propagate_state is False, the macro must set the final state via KMB_SET_STATE.
 
 #tool_deselect_gcode = ""
-#   Macro name or G-code to run when selecting a tool,
+#   Macro name or G-code to run when deselecting a tool,
 #     for example 'KMB_T' or 'KMB_DESELECT_ALL' runs for a kmb_tool.
-#   The toolchanger state is set to 'DESELECTING' at the begining and
-#     the code here needs to change it to 'READY' or 'ERROR'.
+#   The tool state is set to 'DESELECTING' before running and automatically
+#     transitions to 'READY' on success when propagate_state is True.
+#     The macro may still override the state (for example to 'ERROR').
+#     When propagate_state is False, the macro must set the final state via KMB_SET_STATE.
 
 #force_deselect_when_parent_deselects = True
 #   Used with nested toolchangers.
@@ -222,8 +232,13 @@ The topmost object contains inheritable options that will be inherited by all ot
 ```
 [kmb]
 #propagate_state = True
-#   Propagate state when changed on a tool, down through the tree to the kambium object.
-#   For example setting a tool state as selected will set it's changer to engaged.
+#   When True, lifecycle methods (select, deselect, engage, disengage, initialize)
+#   and KambiumSafety manage cross-element state transitions automatically,
+#   callback macros do not need to call KMB_SET_STATE for normal completion,
+#   and kmb.state is derived from toolchangers (ERROR > NOT_CONFIGURED >
+#   UNINITIALIZED, otherwise READY; UNINITIALIZED when no toolchangers exist).
+#   Set to False to disable automatic cross-element/completion transitions and
+#   manage all states manually via KMB_SET_STATE.
 
 #default_toolchanger = <name of the only kmb_toolchanger object>
 #   This is required when specifying more than one kmb_toolchanger section.

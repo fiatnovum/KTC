@@ -68,7 +68,7 @@ When selecting tool, check if heater changes.
 ### Inheritable
 - engage_gcode = "":    Gcode to run at toochanger engage, status from READY to ENGAGED
 - disengage_gcode = "": Gcode to run at toochanger disengage, status from ENGAGED to READY
-- init_gcode = "":      Gcode to run at toolchanger initialization, from CONFIGURED to READY. If used, it is important tha  t the Gcode changes the state of toolchanger.
+- init_gcode = "":      Gcode to run at toolchanger initialization, from CONFIGURED to READY. When propagate_state is True, state transitions to READY automatically unless overridden (e.g. to ERROR). When False, the Gcode must set the final state.
 - requires_axis_homed = "": Axis in XYZ to be required before tool can be changed, for select
 - tool_select_gcode = "":   Gcode to run whan selecting the tool, from ready to SELECTED
 - tool_deselect_gcode = "": Oposite of above.
@@ -94,7 +94,7 @@ Use something like  86400 to wait 24h if you want to run indefinitly.
 
 ### NonInheritable
 #### Kambium (all optional)
-- propagate_state = True. When state is changed on a tool then it's toolchanger and the kambium object also changes state accordigly. Use False if you need to control the state manually from GCode.
+- propagate_state = True. When True, lifecycle methods and KambiumSafety perform explicit cross-element transitions and auto-complete macro transitions (macros may still override state, e.g. to ERROR), and kmb.state is derived from toolchangers (ERROR > NOT_CONFIGURED > UNINITIALIZED, else READY; UNINITIALIZED when empty). Property setters themselves do not propagate upward. Use False to control all states manually from GCode.
 
 
 #### KambiumToolchanger

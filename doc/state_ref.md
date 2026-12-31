@@ -4,7 +4,7 @@
   - `active_tool` - Name of the active tool. Special names are: 'tool_unknown' and 'tool_none'. 
   - `active_tool_n` - Tool Number if any of the active tool. Special numbers are: -2 for 'tool_unknown' and -1 for 'tool_none'. 
   - `saved_fan_speed` - Speed saved at each fanspeedchange to be recovered at Toolchange.
-  - `state` - State of Kambium, one of STATE_TYPE.
+  - `state` - State of Kambium, one of STATE_TYPE. When `propagate_state` is `True` (default), this is derived from all toolchangers: `UNINITIALIZED` if no toolchangers exist, otherwise bubbling states take precedence (`ERROR` > `NOT_CONFIGURED` > `UNINITIALIZED`), and all other states (`CONFIGURING`, `CONFIGURED`, `INITIALIZING`, `INITIALIZED`, transitions, `ENGAGED`, `SELECTED`, `ACTIVE`, `READY`) remain local to their tool/toolchanger with `kmb.state` reporting `READY`. When `propagate_state` is `False`, `kmb.state` is managed manually.
   - `tools` - List of all tool names.
   - `toolchangers` - List of all toolchangers.
   - `params_available` - List of available custom parameters as specified in the configuration file.
