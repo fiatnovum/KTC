@@ -21,11 +21,9 @@ if __package__:
     if _pkg is not None and hasattr(_pkg, "__path__") and _dir not in _pkg.__path__:
         _pkg.__path__.append(_dir)
 
-from .kmb_heater import (   # pylint: disable=relative-beyond-top-level
-    KambiumToolExtruder,
-    DEFAULT_HEATER_ACTIVE_TO_STANDBY_DELAY,
-    DEFAULT_HEATER_STANDBY_TO_POWERDOWN_DELAY,
-)
+# Default heater delay constants (defined here so kmb_base imports no other Kambium module).
+DEFAULT_HEATER_ACTIVE_TO_STANDBY_DELAY = 0.1
+DEFAULT_HEATER_STANDBY_TO_POWERDOWN_DELAY = 600
 
 
 # Only import these modules in Dev environment. Consult Dev_doc.md for more info.
@@ -36,7 +34,7 @@ if typing.TYPE_CHECKING:
     except (ImportError, ValueError):
         from ...klipper.klippy import configfile, gcode, klippy
         from ...klipper.klippy.extras import gcode_macro as klippy_gcode_macro
-    from . import kmb_log, kmb_toolchanger, kmb_tool, kmb, kmb_persisting, kmb_safety
+    from . import kmb_heater, kmb_log, kmb_toolchanger, kmb_tool, kmb, kmb_persisting, kmb_safety
 
 # Value of Unknown and None tools.
 TOOL_NUMBERLESS_N = -3
@@ -596,7 +594,7 @@ class KambiumBaseToolClass(KambiumBaseClass):
         # Is overridden by the tool object.
         self._toolchanger: 'kmb_toolchanger.KambiumToolchanger' = None   # type: ignore
         self.toolchanger: 'kmb_toolchanger.KambiumToolchanger' = self._toolchanger # type: ignore
-        self.extruder = KambiumToolExtruder(self)
+        self.extruder: typing.Optional['kmb_heater.KambiumToolExtruder'] = None
         self.tool_present_sensor: typing.Optional['kmb_safety.KambiumSwitchSensor'] = None
         self.dock_sensor: typing.Optional['kmb_safety.KambiumSwitchSensor'] = None
 

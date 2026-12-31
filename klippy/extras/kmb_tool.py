@@ -22,7 +22,7 @@ from .kmb_base import (     # pylint: disable=relative-beyond-top-level
     KambiumConstantsClass,
     KambiumBaseChangerClass,
 )
-from .kmb_heater import HeaterStateType, KambiumHeaterSettings   # pylint: disable=relative-beyond-top-level
+from .kmb_heater import HeaterStateType, KambiumHeaterSettings, KambiumToolExtruder   # pylint: disable=relative-beyond-top-level
 from .kmb_safety import KambiumSwitchSensor   # pylint: disable=relative-beyond-top-level
 
 # Only import these modules in Dev environment. Consult Dev_doc.md for more info.
@@ -40,6 +40,7 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
 
     def __init__(self, config: "configfile.ConfigWrapper"):
         super().__init__(config)
+        self.extruder = KambiumToolExtruder(self)
         ##### Name #####
         self.name = config.get_name().split(" ", 1)[1]
         if self.name == self.TOOL_NONE.name or self.name == self.TOOL_UNKNOWN.name:

@@ -20,8 +20,10 @@ if typing.TYPE_CHECKING:
     # from ...klipper.klippy.extras import gcode_macro as klippy_gcode_macro
     from . import kmb_log, kmb_toolchanger, kmb_tool, kmb
 
-DEFAULT_HEATER_ACTIVE_TO_STANDBY_DELAY = 0.1
-DEFAULT_HEATER_STANDBY_TO_POWERDOWN_DELAY = 600
+from .kmb_base import (  # pylint: disable=relative-beyond-top-level
+    DEFAULT_HEATER_ACTIVE_TO_STANDBY_DELAY,
+    DEFAULT_HEATER_STANDBY_TO_POWERDOWN_DELAY,
+)
 NOW = 0.1
 NEVER = 0
 
