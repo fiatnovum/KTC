@@ -408,14 +408,14 @@ class KambiumToolsCalibrate(KambiumBaseClass, KambiumConstantsClass):
         if self.kambium is not None:
             tool_param = gcmd.get("TOOL", None)
             if tool_param is not None and tool_param.strip().lower() == "global":
-                if self.kmb.global_offset is not None:
-                    existing_offset = list(self.kmb.global_offset)
+                if self.kambium.global_offset is not None:
+                    existing_offset = list(self.kambium.global_offset)
             else:
                 target_tool = None
                 if tool_param is not None or gcmd.get("T", None) is not None:
                     target_tool = self.kambium.get_tool_from_gcmd(gcmd)
                 else:
-                    target_tool = self.kmb.active_tool
+                    target_tool = self.kambium.active_tool
                 if (
                     target_tool
                     and target_tool != self.TOOL_UNKNOWN
@@ -513,18 +513,18 @@ class KambiumToolsCalibrate(KambiumBaseClass, KambiumConstantsClass):
         if self.kambium is not None:
             tool_param = gcmd.get("TOOL", None)
             if tool_param is not None and tool_param.strip().lower() == "global":
-                if self.kmb.global_offset is None:
-                    self.kmb.global_offset = [0.0, 0.0, 0.0]
+                if self.kambium.global_offset is None:
+                    self.kambium.global_offset = [0.0, 0.0, 0.0]
                 else:
-                    self.kmb.global_offset = list(self.kmb.global_offset)
+                    self.kambium.global_offset = list(self.kambium.global_offset)
                 if save_x:
-                    self.kmb.global_offset[0] = round(self.last_result.x, 6)
+                    self.kambium.global_offset[0] = round(self.last_result.x, 6)
                 if save_y:
-                    self.kmb.global_offset[1] = round(self.last_result.y, 6)
+                    self.kambium.global_offset[1] = round(self.last_result.y, 6)
                 if save_z:
-                    self.kmb.global_offset[2] = round(self.last_result.z, 6)
-                self.kambium.persistent_state_set("global_offset", self.kmb.global_offset)
-                msg = f"Kambium Global offset set to: {self.kmb.global_offset}"
+                    self.kambium.global_offset[2] = round(self.last_result.z, 6)
+                self.kambium.persistent_state_set("global_offset", self.kambium.global_offset)
+                msg = f"Kambium Global offset set to: {self.kambium.global_offset}"
                 self.log_always(msg)
                 return
 
@@ -533,7 +533,7 @@ class KambiumToolsCalibrate(KambiumBaseClass, KambiumConstantsClass):
             if tool_param is not None or gcmd.get("T", None) is not None:
                 target_tool = self.kambium.get_tool_from_gcmd(gcmd)
             else:
-                target_tool = self.kmb.active_tool
+                target_tool = self.kambium.active_tool
 
             if (
                 target_tool is None
