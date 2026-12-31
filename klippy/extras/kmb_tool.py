@@ -421,11 +421,11 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
                         ex.active_to_standby_delay)
 
     def get_status(self, eventtime=None):  # pylint: disable=unused-argument
-        offset = self.offset if self.offset is not None else [0.0, 0.0, 0.0]
-        global_offset = (
-            self._kambium.global_offset
-            if (self._kambium is not None and getattr(self._kambium, "global_offset", None) is not None)
-            else [0.0, 0.0, 0.0]
+        local_offset = list(self.offset) if self.offset is not None else [0.0, 0.0, 0.0]
+        effective_offset = (
+            self._kambium.get_effective_offset(self)
+            if self._kambium is not None
+            else list(local_offset)
         )
         toolchanger_name = self.toolchanger.name if getattr(self, "toolchanger", None) is not None else ""
         root_tc = self.get_root_toolchanger()
@@ -436,8 +436,11 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
             "toolchanger": toolchanger_name,
             "root_toolchanger": root_tc.name if root_tc is not None else "",
             "tool_chain": [t.name for t in self.get_tool_chain()],
+            "offset_group": root_tc.offset_group if root_tc is not None else "default",
+            "offset_axes": root_tc.offset_axes if root_tc is not None else "XYZ",
             "fans": self.fans,
-            "offset": [offset[i] + global_offset[i] for i in range(3)],
+            "offset": local_offset,
+            "effective_offset": effective_offset,
             "heater_names": [heater.name for heater in self.extruder.heaters],
             "heater_state": self.extruder.state,
             "heater_active_temp": self.extruder.active_temp,

@@ -66,20 +66,20 @@ Depends on **Phase 4** for clean per-platform state. Pure tree/state change with
 ### Phase 5B: Offset Groups & Computed `global_offset`
 Pure offset math and status exposure; testable in unit tests before touching Klipper motion:
 
-- [ ] **Arbitrate overlapping axes via `offset_group` + `offset_axes`** — Give each root toolchanger:
+- [x] **Arbitrate overlapping axes via `offset_group` + `offset_axes`** — Give each root toolchanger:
   - `offset_axes` (default `XYZ`; e.g., `Z` for a bedplate changer, `XYZ` for a toolhead changer).
   - `offset_group` (string label; default shared group for backward compatibility).
   - Platforms in the **same** `offset_group` are mutually exclusive (only the most recently activated platform contributes).
   - Platforms in **different** `offset_group`s are additive (contributions sum per axis, even when axes overlap).
   - Example: bedplate (`group: bed`, `axes: Z`, `+0.12`) + toolhead (`group: head`, `axes: XYZ`, `[1.0, -0.5, -0.25]`) → final `[1.0, -0.5, -0.13]`.
-- [ ] **Add effective offset helper & convert `kmb.global_offset` to computed read-only property** — Implement `get_effective_offset(tool)` where:
+- [x] **Add effective offset helper & convert `kmb.global_offset` to computed read-only property** — Implement `get_effective_offset(tool)` where:
   - `tool.offset` is always local to its immediate parent toolchanger (and `tc.offset` holds any optional platform/toolchanger base offset).
   - Do not add a per-platform `global_offset`.
   - Platform effective offset = `sum(node.offset for node in chain)` masked to `offset_axes`.
   - Convert `kmb.global_offset` from a persisted list to a **computed read-only property**: the final arbitrated `[x, y, z]` offset applied to Klipper across all active `offset_group`s.
   - Reuse these helpers in `get_status()`, calibration, and offset application.
-- [ ] **Deprecate/migrate persisted `global_offset` & `init_global_offset`** — Remove `KMB_GLOBAL_OFFSET_SAVE` (and `set_global_offset()`) in `kmb.py`, `TOOL=global` handling in `kmb_tools_calibrate.py`, and `init_global_offset` in `kmb_base.py`. If an existing saved `global_offset` is found in `kambium_variables.cfg`, **log a warning and migrate it once into `default_toolchanger.offset`**.
-- [ ] **Expose offset hierarchy to G-code macros** — Expose local, per-platform/group, and computed `kmb.global_offset` values via `get_status()` to help with calibration routines or special cases.
+- [x] **Deprecate/migrate persisted `global_offset` & `init_global_offset`** — Remove `KMB_GLOBAL_OFFSET_SAVE` (and `set_global_offset()`) in `kmb.py`, `TOOL=global` handling in `kmb_tools_calibrate.py`, and `init_global_offset` in `kmb_base.py`. If an existing saved `global_offset` is found in `kambium_variables.cfg`, **log a warning and migrate it once into `default_toolchanger.offset`**.
+- [x] **Expose offset hierarchy to G-code macros** — Expose local, per-platform/group, and computed `kmb.global_offset` values via `get_status()` to help with calibration routines or special cases.
 
 ---
 

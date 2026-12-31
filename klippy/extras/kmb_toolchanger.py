@@ -59,6 +59,16 @@ class KambiumToolchanger(KambiumBaseChangerClass, KambiumConstantsClass):
             "restore_active_tool_on_boot", None
         )
 
+        # Offset arbitration for root platforms.
+        # Platforms in the same offset_group are mutually exclusive (most recently
+        # activated wins); platforms in different groups sum per axis.
+        self.offset_group: str = str(config.get("offset_group", "default")).strip() or "default"
+        raw_offset_axes: str = str(config.get("offset_axes", "XYZ")).upper()
+        self.offset_axes: str = "".join(
+            axis for axis in ("X", "Y", "Z") if axis in raw_offset_axes
+        )
+        self._activation_seq: int = 0
+
         self._selected_tool = self.TOOL_UNKNOWN  # The currently active tool. Default is unknown.
         self._active_tool = self.TOOL_UNKNOWN  # Leaf active tool tracked per root platform.
 
@@ -106,6 +116,8 @@ class KambiumToolchanger(KambiumBaseChangerClass, KambiumConstantsClass):
             return
         self._active_tool = value
         self.persistent_state_set("active_tool", value.name)
+        if value not in self.INVALID_TOOLS and self._kambium is not None:
+            self._activation_seq = self._kambium.next_activation_seq()
 
     def register_tool(self, tool: 'kmb_tool.KambiumTool'):
         """Register a tool with this toolchanger."""
@@ -315,6 +327,11 @@ class KambiumToolchanger(KambiumBaseChangerClass, KambiumConstantsClass):
         active_tool_name = self.active_tool.name if getattr(self, "active_tool", None) is not None else ""
         active_tool_number = self.active_tool.number if getattr(self, "active_tool", None) is not None else None
         root_tc = self.get_root_toolchanger()
+        local_offset = list(self.offset) if self.offset is not None else [0.0, 0.0, 0.0]
+        if self._kambium is not None and self.active_tool not in self.INVALID_TOOLS:
+            effective_offset = self._kambium.get_effective_offset(self.active_tool)
+        else:
+            effective_offset = [0.0, 0.0, 0.0]
         status = {
             "name": self.name,
             "selected_tool": selected_tool_name,
@@ -323,6 +340,10 @@ class KambiumToolchanger(KambiumBaseChangerClass, KambiumConstantsClass):
             "active_tool_n": active_tool_number,
             "root_toolchanger": root_tc.name if root_tc is not None else self.name,
             "restore_active_tool_on_boot": bool(self.restore_active_tool_on_boot),
+            "offset": local_offset,
+            "effective_offset": effective_offset,
+            "offset_group": root_tc.offset_group if root_tc is not None else self.offset_group,
+            "offset_axes": root_tc.offset_axes if root_tc is not None else self.offset_axes,
             "state": self.state,
             "init_mode": self.init_mode,
             "safety_enabled": self.safety.enabled if getattr(self, "safety", None) is not None else False,

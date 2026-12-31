@@ -11,19 +11,18 @@ Minimum amount of information is one `[kmb_tool name]` section that will initiat
 
 ## ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) Structure
 
-One Kambium object can be configured and will contain one default toolchanger.
-The default toolchanger can contain one or multiple tools. Each tool can have a toolchanger:
+One Kambium object can be configured and supports **one or more root toolchangers** (a forest of independent motion platforms, each with `parent_tool` unset). `default_toolchanger` designates the primary/fallback platform. Each toolchanger can contain one or multiple tools, and each tool can have a nested child toolchanger:
 
 - [kmb]
-    - [kmb_toolchanger Default]
+    - [kmb_toolchanger Head] *(root, primary, `offset_group: head`, `offset_axes: XYZ`)*
         - [kmb_tool 0]
             - [kmb_toolchanger SubChanger]
                 - [kmb_tool 0-0]
                 - [kmb_tool 0-1]
-                - [kmb_tool 0-2]
-                - [kmb_tool 0-3]
         - [kmb_tool 1]
-        - [kmb_tool 2]
+    - [kmb_toolchanger Bedplates] *(root, secondary, `offset_group: bed`, `offset_axes: Z`)*
+        - [kmb_tool plate_pei]
+        - [kmb_tool plate_smooth]
 
 ### Inheritance
 
@@ -47,19 +46,19 @@ Some options that are stored inside the persistence file (`kambium_variables.cfg
 - If no saved value exists yet, Kambium saves the configured value to persistent state and logs a warning. All missing `init_*` values across all tools, toolchangers, and `[kmb]` are saved in a single startup pass—no restart is required per tool.
 - If a saved value already exists, Kambium keeps the saved value, ignores the `init_*` option, and logs a warning showing both values. It does **not** raise an error or stop Klipper from starting.
 
-**Best practice:** Remove or comment out `init_*` options after initial seeding to silence startup warnings and keep `kambium_variables.cfg` as the single source of truth. Use `KMB_TOOL_OFFSET_SAVE` / `KMB_GLOBAL_OFFSET_SAVE` to change offsets at runtime. Only leave `init_*` in config if you intentionally want default seed values in case `kambium_variables.cfg` is cleared or reset.
+**Best practice:** Remove or comment out `init_*` options after initial seeding to silence startup warnings and keep `kambium_variables.cfg` as the single source of truth. Use `KMB_TOOL_OFFSET_SAVE` (with `TOOL=`, `T=`, or `TOOLCHANGER=`) to change offsets at runtime. Only leave `init_*` in config if you intentionally want default seed values in case `kambium_variables.cfg` is cleared or reset.
 
 ```
 #init_offset = 0.0, 0.0, 0.0
-#   Seeds the initial tool offset when no saved offset exists in kambium_variables.cfg.
+#   Seeds the initial local offset for a tool or toolchanger when no saved offset
+#   exists in kambium_variables.cfg.
 #   Logs a warning while present; remove or comment out after seeding to silence it.
 #   Use 'KMB_TOOL_OFFSET_SAVE' to update at runtime.
-
-#init_global_offset = 0.0, 0.0, 0.0
-#   Applies only to the [kmb] object.
-#   Seeds the initial global offset when no saved offset exists in kambium_variables.cfg.
-#   Logs a warning while present; remove or comment out after seeding to silence it.
-#   Use 'KMB_GLOBAL_OFFSET_SAVE' to update at runtime.
+#
+#   Note: 'init_global_offset' has been removed. To set a base offset across all
+#   tools on a platform, set 'init_offset' on that root toolchanger instead. Any
+#   legacy saved global_offset in kambium_variables.cfg is automatically migrated
+#   once into default_toolchanger.offset with a warning.
 ```
 
 ### ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) Inheritable options
@@ -256,8 +255,29 @@ For each toolchanger. If no such section is defined a toolchanger named default_
 ```
 [kmb_toolchanger default_toolchanger]
 #parent_tool = <None>
-#   Not applicable for default_toolchanger and required for all other.
 #   Specifies the tool this toolchanger has as parent.
+#   Leave unset to define an independent root motion platform (multiple root
+#   toolchangers are supported; default_toolchanger identifies the primary platform).
+
+#restore_active_tool_on_boot = <True for primary platform, False for secondary>
+#   Controls whether restoring a mounted tool at boot sets kmb.active_tool.
+#   Each platform still persists and restores its own selected_tool/active_tool.
+
+#offset_group = default
+#   Arbitration group label for root platforms.
+#   Platforms in the SAME offset_group are mutually exclusive (only the most
+#   recently activated platform contributes to kmb.global_offset).
+#   Platforms in DIFFERENT offset_groups are additive (contributions sum per axis).
+
+#offset_axes = XYZ
+#   Subset of X, Y, Z contributed by this root platform (e.g. 'Z' for a bedplate
+#   changer, 'XYZ' for a toolhead changer).
+#   Example: bedplate (group: bed, axes: Z, +0.12) + toolhead (group: head,
+#   axes: XYZ, [1.0, -0.5, -0.25]) -> kmb.global_offset = [1.0, -0.5, -0.13].
+
+#init_offset = 0.0, 0.0, 0.0
+#   Optional base local offset for this toolchanger/platform, summed into the
+#   effective offset of its tools (replaces legacy init_global_offset).
 ```
 
 ### ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) [kmb_tool]

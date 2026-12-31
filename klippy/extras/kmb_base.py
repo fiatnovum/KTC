@@ -108,7 +108,6 @@ class KambiumConfigurableEnum(Enum):
 
 class KambiumBaseClass:
     """Base class for Kambium. Contains common methods and properties."""
-    _allows_global_offset_init: bool = False
 
     def __init__(self, config: "configfile.ConfigWrapper"): # type: ignore
         self.config = typing.cast('configfile.ConfigWrapper', config)
@@ -231,7 +230,7 @@ class KambiumBaseClass:
         # Initiating values are only red once and then saved to the persistent state and
         # must be removed from the config file to continue.
         self._initiating_config = {}
-        # Offset as a list of 3 floats. Also valid for global_offset.
+        # Offset as a list of 3 floats (local to this object).
         init: str = ""
         # Check first if the section exists in the configuration, get_prefix_options will fail otherwise.
         if config.has_section(config.get_name()):
@@ -239,10 +238,12 @@ class KambiumBaseClass:
                 init = init.strip().lower()
                 if 'offset' in init:
                     try:
-                        if init == "init_global_offset" and not self._allows_global_offset_init:
+                        if init == "init_global_offset":
                             raise ValueError(
-                                "init_global_offset is only valid for the topmost Kambium object.")
-                        elif init != "init_global_offset" and init != "init_offset":
+                                "init_global_offset has been removed. "
+                                "Use init_offset on the default toolchanger instead."
+                            )
+                        elif init != "init_offset":
                             raise ValueError(
                                 f"Invalid initializing option name {init} "
                                 + f"for {self.config.get_name()}.")
@@ -520,6 +521,11 @@ class KambiumBaseClass:
     def _get_type_for_persistent_state(self) -> str:
         return "kmb"
 
+    def set_offset(self, offset: list[float]):
+        """Update and persist this object's local XYZ offset."""
+        self.offset = list(offset)
+        self.persistent_state_set("offset", list(self.offset))
+
     @staticmethod
     def is_float(value: str) -> bool:
         try:
@@ -668,11 +674,6 @@ class KambiumBaseToolClass(KambiumBaseClass):
             self.log.always("Kambium Tool %s is now in error state." % self.name)
         elif self._state == self.StateType.DROPPED and self.log is not None:
             self.log.always("Kambium Tool %s is now in dropped state." % self.name)
-
-    def set_offset(self, offset: list[float]):
-        """Update and persist this tool's XYZ offset."""
-        self.offset = list(offset)
-        self.persistent_state_set("offset", list(self.offset))
 
     def select(self, final_selected=False):
         pass
