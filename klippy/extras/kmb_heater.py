@@ -363,6 +363,26 @@ class KambiumHeater:
             set_timer_to_powerdown(NOW)
         self._state = value
 
+    def on_timer_expired(self, timer_type: HeaterTimerType) -> None:
+        """Handle expiration of a standby or powerdown timer."""
+        if timer_type == HeaterTimerType.TIMER_TO_STANDBY:
+            self.log.track_heater_standby_start_for_standby_tools_having_heater(self)
+            self.log.track_heater_active_end_for_tools_having_heater(self)
+            self.klippy_heater.set_temp(self.standby_temp)
+            self.timer_heater_active_to_standby_delay.set_timer(NEVER)
+            self.timer_heater_standby_to_powerdown_delay.set_timer(
+                self.standby_to_powerdown_delay
+            )
+            self.log.trace(
+                f"Setting temperature to {self.standby_temp} for heater {self.name} "
+            )
+        else:
+            self.klippy_heater.set_temp(0)
+            self.timer_heater_active_to_standby_delay.set_timer(NEVER)
+            self.timer_heater_standby_to_powerdown_delay.set_timer(NEVER)
+            self.log.trace(f"Setting temperature to 0 for heater {self.name} ")
+            self.log.track_heater_end_for_tools_having_heater(self)
+
     @property
     def heater_active_temp(self):
         return self._heater_active_temp
@@ -423,29 +443,7 @@ class KambiumHeaterTimer:
         )
 
         try:
-            if self.timer_type == HeaterTimerType.TIMER_TO_STANDBY:
-                self.log.track_heater_standby_start_for_standby_tools_having_heater(
-                    self.heater
-                )
-                self.log.track_heater_active_end_for_tools_having_heater(self.heater)
-                self.heater.klippy_heater.set_temp(self.heater.standby_temp)
-                self.heater.timer_heater_active_to_standby_delay.set_timer(NEVER)
-                self.heater.timer_heater_standby_to_powerdown_delay.set_timer(
-                    self.heater.standby_to_powerdown_delay
-                )
-                self.log.trace(
-                    f"Setting temperature to {self.heater.standby_temp} "
-                    + f"for heater {self.heater.name} "
-                )
-            else:
-                self.heater.klippy_heater.set_temp(0)
-                self.heater.timer_heater_active_to_standby_delay.set_timer(NEVER)
-                self.heater.timer_heater_standby_to_powerdown_delay.set_timer(NEVER)
-                self.log.trace(
-                    f"Setting temperature to 0 for heater {self.heater.name} "
-                )
-                self.log.track_heater_end_for_tools_having_heater(self.heater)
-
+            self.heater.on_timer_expired(self.timer_type)
         except Exception as e:
             self.log.always(
                 f"Failed to run {('Standby' if self.timer_type == 1 else 'OFF')} "
