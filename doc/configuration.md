@@ -42,18 +42,24 @@ requires_axis_homed =
 ```
 ### ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) Initiating options
 
-Some options that are stored inside the persistance file can overriden from configuration. When klipper starts and finds such a option, it will save it to persistant state and raise an error prompting to delete or comment out the option in the config file. This is to have a clear source for the setting to be read from at startup and counter any ambiguity.
+Some options that are stored inside the persistence file (`kambium_variables.cfg`) can be seeded from configuration. When Klipper starts and finds such an option:
+
+- If no saved value exists yet, Kambium saves the configured value to persistent state and logs a warning. All missing `init_*` values across all tools, toolchangers, and `[kmb]` are saved in a single startup pass—no restart is required per tool.
+- If a saved value already exists, Kambium keeps the saved value, ignores the `init_*` option, and logs a warning showing both values. It does **not** raise an error or stop Klipper from starting.
+
+**Best practice:** Remove or comment out `init_*` options after initial seeding to silence startup warnings and keep `kambium_variables.cfg` as the single source of truth. Use `KMB_TOOL_OFFSET_SAVE` / `KMB_GLOBAL_OFFSET_SAVE` to change offsets at runtime. Only leave `init_*` in config if you intentionally want default seed values in case `kambium_variables.cfg` is cleared or reset.
 
 ```
 #init_offset = 0.0, 0.0, 0.0
-#   Used to initiate tool offset from configuration. Saved to state. Inheritable.
-#   Option must be removed or commented out after being run once.
-#   Use the 'KMB_TOOL_OFFSET_SAVE' to specify at runtime.
+#   Seeds the initial tool offset when no saved offset exists in kambium_variables.cfg.
+#   Logs a warning while present; remove or comment out after seeding to silence it.
+#   Use 'KMB_TOOL_OFFSET_SAVE' to update at runtime.
 
 #init_global_offset = 0.0, 0.0, 0.0
-#   This only aplies to kambium object.
-#   Option must be removed or commented out after being run once.
-#   Use the 'KMB_GLOBAL_OFFSET_SAVE' to specify at runtime.
+#   Applies only to the [kmb] object.
+#   Seeds the initial global offset when no saved offset exists in kambium_variables.cfg.
+#   Logs a warning while present; remove or comment out after seeding to silence it.
+#   Use 'KMB_GLOBAL_OFFSET_SAVE' to update at runtime.
 ```
 
 ### ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) Inheritable options

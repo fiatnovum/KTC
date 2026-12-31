@@ -101,22 +101,39 @@ class TestKambiumBase(KambiumTestCase):
         with self.assertRaises(Exception):
             KambiumBaseClass(cfg_oor)
 
-    def test_init_offset_prompts_removal(self) -> None:
-        """Verify that specifying init_offset stores to persistence and prompts config removal."""
-        self.harness.load_kambium_stack(num_tools=0)
+    def test_init_offset_seeds_without_error_and_preserves_saved(self) -> None:
+        """Verify init_offset seeds missing offsets in one pass and keeps saved offsets without error."""
         self.harness.file_config.sections["kmb_tool 0"] = {
             "tool_number": "0",
             "toolchanger": "toolchanger",
             "init_offset": "10.0, 20.0, 30.0",
         }
-        cfg = self.harness.get_config_wrapper("kmb_tool 0")
-        from klippy.extras.kmb_tool import KambiumTool
-        tool = KambiumTool(cfg)
+        self.harness.file_config.sections["kmb_tool 1"] = {
+            "tool_number": "1",
+            "toolchanger": "toolchanger",
+            "init_offset": "1.0, 2.0, 3.0",
+        }
+        kambium = self.harness.load_kambium_stack(num_tools=2)
+        self.harness.connect_and_ready()
 
-        with self.assertRaises(Exception) as ctx:
-            tool.configure_inherited_params()
-        self.assertIn("successfully saved", str(ctx.exception))
-        self.assertIn("Remove the setting from config", str(ctx.exception))
+        tool0 = kambium.all_tools_by_number[0]
+        tool1 = kambium.all_tools_by_number[1]
+        self.assertEqual(tool0.offset, [10.0, 20.0, 30.0])
+        self.assertEqual(tool1.offset, [1.0, 2.0, 3.0])
+        self.assertEqual(tool0.persistent_state.get("offset"), [10.0, 20.0, 30.0])
+        self.assertEqual(tool1.persistent_state.get("offset"), [1.0, 2.0, 3.0])
+
+        # Simulate a newly calibrated offset saved for tool 0, then reconfigure
+        self.harness.printer.gcode.responses.clear()
+        tool0.persistent_state_set("offset", [99.0, 88.0, 77.0])
+        tool0._state = tool0.StateType.NOT_CONFIGURED
+        tool0.configure_inherited_params()
+        self.assertEqual(tool0.offset, [99.0, 88.0, 77.0])
+        self.assertEqual(tool0.persistent_state.get("offset"), [99.0, 88.0, 77.0])
+        self.assertTrue(any(
+            "WARNING" in msg and "Ignoring init_offset" in msg
+            for msg in self.harness.printer.gcode.responses
+        ))
 
     def test_offset_coordinates(self) -> None:
         """Verify coordinate offset list assignment."""

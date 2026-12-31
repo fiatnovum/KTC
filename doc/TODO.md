@@ -37,7 +37,7 @@ Tightens the boundary between `Kambium` and `KambiumSafety` so neither reaches i
 - [x] **Replace private safety access in `_temperature_wait_with_tolerance`** — Expose a public method on `KambiumSafety` (e.g., `check_drop_during_wait(tool, curtime)`) instead of `kmb.py` reading `safety._in_toolchange`, calling `safety._resolve_event_delay()`, and invoking `safety._execute_tool_drop()`.
 - [x] **Eliminate duplicate parameter fallback resolution in `KambiumSafety`** — Remove `_resolve_event_delay`, `_resolve_gcode_param`, and manual `getattr` chains for reboot delay/gcode; rely on `configure_inherited_params()` as the single source of truth.
 - [x] **Deduplicate tool list & transition checks in `KambiumSafety`** — Add `_iter_tools()` and `is_in_transition()` helpers to remove repeated fallbacks and `transition_states` tuples across `kmb_safety.py`.
-- [ ] Don't error out on init_offset still being in the config if there is a new saved offset for the tool Init offset can be kept in config. Also make sure all init values are saved, in one go if the variables don't exist, a restart shouldn't be required per tool until you get through all tools
+- [x] Don't error out on init_offset still being in the config if there is a new saved offset for the tool Init offset can be kept in config. Also make sure all init values are saved, in one go if the variables don't exist, a restart shouldn't be required per tool until you get through all tools
 
 ---
 

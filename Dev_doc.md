@@ -75,7 +75,7 @@ When selecting tool, check if heater changes.
 - standby_to_powerdown_time = 0.1:     Seconds to wait when a tool has been deselected, before changing temperature on heater to standy temperature. 0.1 is a tenth of a second.
 Use something like  86400 to wait 24h if you want to run indefinitly.
 - heater_standby_to_powerdown_delay = 0.2: As above but from active to off.
-- init_offset = "":     Toolhead offset. If not set anywhere, will default to "0.0,0.0,0.0". Must be deleted after the value has been read once. Can be put in again to overwrite to other value. Or use the KMB_TOOL_OFFSET_SAVE GCode command.
+- init_offset = "":     Toolhead offset. If not set anywhere, will default to "0.0,0.0,0.0". Best practice is to delete after the value has been read once.
 - force_deselect_when_parent_deselects = True: 
     Does nothing for tools on default toolchanger.
     When deselecting the parent tool, deselect this tool first. Otherwise it will be left

@@ -242,7 +242,7 @@ class KambiumBaseClass:
                             vl = [float(x) for x in v.split(",")]
                             if len(vl) != 3:
                                 raise ValueError(f"{init} must be a list of 3 floats.")
-                            self._initiating_config[init.lstrip("init_")] = vl
+                            self._initiating_config[init[len("init_"):]] = vl
                     except Exception as e:
                         raise self.config.error(f"Invalid {init} for {self.config.get_name()}: {e}")
 
@@ -254,16 +254,6 @@ class KambiumBaseClass:
             self.printer.lookup_object("kmb_persisting")
         )
 
-        # Check if any initiating values are set.
-        # offset and global_offset are valid.
-        if len(self._initiating_config) > 0:
-            for key in (key for key in self._initiating_config if "offset" in key):
-                self.persistent_state_set(key, self._initiating_config[key])
-                raise self.config.error(
-                    f"{key} for {self.config.get_name()} successfully saved as"
-                    + f" {self._initiating_config[key]}. "
-                    + "Remove the setting from config and restart Klipper to continue.")
-
         # Check for circular inheritance.
         if self.state >= self.StateType.CONFIGURED:
             return
@@ -274,6 +264,27 @@ class KambiumBaseClass:
         self._kambium = typing.cast('kmb.Kambium', self.printer.lookup_object("kmb"))
         self.log = typing.cast('kmb_log.KambiumLog', self.printer.lookup_object(
             "kmb_log"))  # Load the log object.
+
+        # Seed initiating offset values if not yet persisted.
+        # Do not overwrite existing saved offsets or raise an error, so init_*
+        # can remain in config and all missing init values are saved in one pass.
+        if len(self._initiating_config) > 0:
+            existing_state = self.persistent_state
+            for key, value in self._initiating_config.items():
+                if "offset" not in key:
+                    continue
+                saved_value = existing_state.get(key)
+                if saved_value is None:
+                    self.persistent_state_set(key, value)
+                    self.log.always(
+                        f"Kambium WARNING: Initialized {key} for {self.config.get_name()} "
+                        f"to {value} from init_{key}. Remove init_{key} from config to silence this warning."
+                    )
+                else:
+                    self.log.always(
+                        f"Kambium WARNING: Ignoring init_{key} ({value}) for {self.config.get_name()}; "
+                        f"using saved {key} ({saved_value}). Remove init_{key} from config to silence this warning."
+                    )
 
         if self.debug_init_profile is not None:
             self.log.trace("Kambium startup profile: " + str(self.debug_init_profile))
