@@ -97,6 +97,7 @@ class KambiumSafety:
         self._pending_drop_tool: typing.Optional[typing.Any] = None
         self._pending_drop_reason: typing.Optional[str] = None
         self._wait_drop_detected_at: typing.Optional[float] = None
+        self._reboot_check_timer = None
 
         # Register carriage sensor during __init__ before MCU connects and builds config
         pin = getattr(self.toolchanger, "tool_present_pin", None) or self.config.get("tool_present_pin", None)
@@ -119,6 +120,10 @@ class KambiumSafety:
     def begin_toolchange(self):
         self._in_toolchange = True
         self._cancel_pending_drop()
+        if self._reboot_check_timer is not None:
+            reactor = self.printer.get_reactor()
+            reactor.update_timer(self._reboot_check_timer, reactor.NEVER)
+            self._reboot_check_timer = None
 
     def end_toolchange(self):
         self._in_toolchange = False
@@ -641,14 +646,29 @@ class KambiumSafety:
 
         return tool, is_present
 
-    def check_reboot_state(self):
-        """Called during _handle_ready. If a tool is physically sensed or tracked as attached on reboot, enter ERROR state."""
+    def schedule_reboot_check(self, delay: float = 0.1):
+        """Schedules check_reboot_state via a reactor timer so klippy:ready never calls reactor.pause."""
         if not self.enabled or not getattr(self.toolchanger, "prevent_toolchange_on_reboot_attached", True):
             return
-
-        # Give reactor a brief moment to process any pending async button state events from MCU
         reactor = self.printer.get_reactor()
-        reactor.pause(reactor.monotonic() + 0.1)
+        if self._reboot_check_timer is not None:
+            reactor.update_timer(self._reboot_check_timer, reactor.NEVER)
+        self._reboot_check_timer = reactor.register_timer(
+            self._handle_reboot_check_timer,
+            reactor.monotonic() + delay,
+        )
+
+    def _handle_reboot_check_timer(self, eventtime):
+        self._reboot_check_timer = None
+        if self._in_toolchange or self._mounted_by_machine or self.is_in_transition():
+            return self.printer.get_reactor().NEVER
+        self.check_reboot_state()
+        return self.printer.get_reactor().NEVER
+
+    def check_reboot_state(self):
+        """Checks whether a tool is physically sensed or tracked as attached on reboot and enters ERROR state."""
+        if not self.enabled or not getattr(self.toolchanger, "prevent_toolchange_on_reboot_attached", True):
+            return
 
         tool, is_present = self._resolve_tool_from_state_or_sensor()
 
@@ -806,6 +826,10 @@ class KambiumSafety:
     def unlock(self):
         """Clears ERROR state and synchronizes tool state based on sensor query or prior state."""
         self._cancel_pending_drop()
+        if self._reboot_check_timer is not None:
+            reactor = self.printer.get_reactor()
+            reactor.update_timer(self._reboot_check_timer, reactor.NEVER)
+            self._reboot_check_timer = None
         if self._reboot_timer is not None:
             reactor = self.printer.get_reactor()
             reactor.update_timer(self._reboot_timer, reactor.NEVER)

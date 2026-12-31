@@ -182,7 +182,7 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
         # Check extended tool safety on reboot across all toolchangers
         for tc in self.all_toolchangers.values():
             if getattr(tc, "safety", None):
-                tc.safety.check_reboot_state()
+                tc.safety.schedule_reboot_check()
 
     def _config_default_toolchanger(self):
         """Set the default toolchanger and validate it."""
