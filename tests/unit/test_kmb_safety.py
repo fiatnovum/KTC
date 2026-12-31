@@ -51,7 +51,7 @@ class TestKambiumSafety(KambiumTestCase):
 
         # Attach carriage sensor to toolchanger
         cfg = self.harness.get_config_wrapper("kmb_toolchanger toolchanger")
-        sensor = KambiumSwitchSensor(self.harness.printer, cfg, "gpio2", callback=safety._handle_sensor_change)
+        sensor = KambiumSwitchSensor(self.harness.printer, cfg, "gpio2", callback=safety.handle_sensor_change)
         safety.carriage_sensor = sensor
 
         # 1. Pickup verification succeeds when sensor is triggered
@@ -72,7 +72,7 @@ class TestKambiumSafety(KambiumTestCase):
         safety: KambiumSafety = self.tc.safety
 
         cfg = self.harness.get_config_wrapper("kmb_toolchanger toolchanger")
-        sensor = KambiumSwitchSensor(self.harness.printer, cfg, "gpio3", callback=safety._handle_sensor_change)
+        sensor = KambiumSwitchSensor(self.harness.printer, cfg, "gpio3", callback=safety.handle_sensor_change)
         safety.carriage_sensor = sensor
 
         # 1. Dropoff succeeds when sensor is released (tool not on carriage)
@@ -114,7 +114,7 @@ class TestKambiumSafety(KambiumTestCase):
         """Verify transient switch chatter/vibration within event_delay window (250ms default) does not trigger error."""
         safety: KambiumSafety = self.tc.safety
         cfg = self.harness.get_config_wrapper("kmb_toolchanger toolchanger")
-        sensor = KambiumSwitchSensor(self.harness.printer, cfg, "gpio_deb", callback=safety._handle_sensor_change)
+        sensor = KambiumSwitchSensor(self.harness.printer, cfg, "gpio_deb", callback=safety.handle_sensor_change)
         safety.carriage_sensor = sensor
 
         # Engage tool 0 as mounted by machine with sensor triggered
@@ -147,7 +147,7 @@ class TestKambiumSafety(KambiumTestCase):
         """Verify sensor continuously open past event_delay (0.25s) confirms drop and triggers ERROR."""
         safety: KambiumSafety = self.tc.safety
         cfg = self.harness.get_config_wrapper("kmb_toolchanger toolchanger")
-        sensor = KambiumSwitchSensor(self.harness.printer, cfg, "gpio_deb2", callback=safety._handle_sensor_change)
+        sensor = KambiumSwitchSensor(self.harness.printer, cfg, "gpio_deb2", callback=safety.handle_sensor_change)
         safety.carriage_sensor = sensor
 
         # Engage tool 0
@@ -172,7 +172,7 @@ class TestKambiumSafety(KambiumTestCase):
         """Verify event_delay = 0 causes immediate drop detection without delay."""
         safety: KambiumSafety = self.tc.safety
         cfg = self.harness.get_config_wrapper("kmb_toolchanger toolchanger")
-        sensor = KambiumSwitchSensor(self.harness.printer, cfg, "gpio_deb3", callback=safety._handle_sensor_change)
+        sensor = KambiumSwitchSensor(self.harness.printer, cfg, "gpio_deb3", callback=safety.handle_sensor_change)
         safety.carriage_sensor = sensor
 
         # Set 0 event delay

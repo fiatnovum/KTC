@@ -31,7 +31,7 @@ class TestSafetyInterlocks(KambiumTestCase):
             self.harness.printer,
             cfg,
             "gpio_carriage",
-            callback=self.tc.safety._handle_sensor_change,
+            callback=self.tc.safety.handle_sensor_change,
         )
         self.tc.safety.carriage_sensor = self.carriage_sensor
 
@@ -86,7 +86,7 @@ class TestTemperatureWaitSafetyInterlocks(KambiumTestCase):
             self.harness.printer,
             cfg,
             "gpio_carriage",
-            callback=self.tc.safety._handle_sensor_change,
+            callback=self.tc.safety.handle_sensor_change,
         )
         self.tc.safety.carriage_sensor = self.carriage_sensor
 

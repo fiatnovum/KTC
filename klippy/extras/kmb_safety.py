@@ -106,7 +106,7 @@ class KambiumSafety:
                 self.printer,
                 self.config,
                 pin,
-                callback=self._handle_sensor_change,
+                callback=self.handle_sensor_change,
             )
 
     def _cancel_pending_drop(self):
@@ -140,7 +140,7 @@ class KambiumSafety:
                     self.printer,
                     self.config,
                     pin,
-                    callback=self._handle_sensor_change,
+                    callback=self.handle_sensor_change,
                 )
 
     def _param_owner(
@@ -275,7 +275,7 @@ class KambiumSafety:
 
         return False
 
-    def _handle_sensor_change(
+    def handle_sensor_change(
         self,
         eventtime: float,
         state: bool,

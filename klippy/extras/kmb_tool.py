@@ -81,7 +81,7 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
         tc = getattr(self, "toolchanger", None)
         tc_safety = getattr(tc, "safety", None) if tc else None
         if tc_safety:
-            tc_safety._handle_sensor_change(eventtime, state, tool=self)
+            tc_safety.handle_sensor_change(eventtime, state, tool=self)
 
     @property
     def toolchanger(self) -> "kmb_toolchanger.KambiumToolchanger":
