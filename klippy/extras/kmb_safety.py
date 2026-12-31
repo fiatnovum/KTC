@@ -1048,7 +1048,11 @@ def register_commands(kambium: "kmb.Kambium"):
                 f"Error querying safety with command {gcmd.get_commandline()}: {str(e)}"
             ) from e
 
-    gcode.register_command("KMB_SAFETY_UNLOCK", cmd_KMB_SAFETY_UNLOCK, False, cmd_unlock_help)
-    gcode.register_command("KMB_SAFETY_ENABLE", cmd_KMB_SAFETY_ENABLE, False, cmd_enable_help)
-    gcode.register_command("KMB_SAFETY_DISABLE", cmd_KMB_SAFETY_DISABLE, False, cmd_disable_help)
-    gcode.register_command("KMB_SAFETY_QUERY", cmd_KMB_SAFETY_QUERY, False, cmd_query_help)
+    handlers = [
+        ("KMB_SAFETY_UNLOCK", cmd_KMB_SAFETY_UNLOCK, cmd_unlock_help),
+        ("KMB_SAFETY_ENABLE", cmd_KMB_SAFETY_ENABLE, cmd_enable_help),
+        ("KMB_SAFETY_DISABLE", cmd_KMB_SAFETY_DISABLE, cmd_disable_help),
+        ("KMB_SAFETY_QUERY", cmd_KMB_SAFETY_QUERY, cmd_query_help),
+    ]
+    for cmd, func, desc in handlers:
+        gcode.register_command(cmd, func, desc=desc)

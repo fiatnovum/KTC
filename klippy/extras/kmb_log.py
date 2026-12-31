@@ -119,7 +119,7 @@ class KambiumLog:
         for cmd in handlers:
             func = getattr(self, "cmd_" + cmd)
             desc = getattr(self, "cmd_" + cmd + "_help", None)
-            self.gcode.register_command(cmd, func, False, desc)
+            self.gcode.register_command(cmd, func, desc=desc)
 
         # Load persihabele statitstics from file
         self._load_persisted_state()

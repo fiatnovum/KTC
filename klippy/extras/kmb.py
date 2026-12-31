@@ -143,7 +143,6 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
             "KMB_GLOBAL_OFFSET_SAVE",
             "KMB_TOOL_SET_TEMPERATURE",
             "KMB_TOOL_OFFSET_SAVE",
-            # "KMB_TOOL_OFFSET_APPLY",  # remove
             "KMB_SET_STATE",
             "KMB_TOOLCHANGER_SET_SELECTED_TOOL",
             "KMB_SET_ACTIVE_TOOL",
@@ -160,7 +159,7 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
         for cmd in handlers:
             func = getattr(self, "cmd_" + cmd)
             desc = getattr(self, "cmd_" + cmd + "_help", None)
-            self.gcode.register_command(cmd, func, False, desc)
+            self.gcode.register_command(cmd, func, desc=desc)
         kmb_safety.register_commands(self)
 
     def _handle_ready(self):

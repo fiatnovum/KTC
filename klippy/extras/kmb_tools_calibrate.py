@@ -106,31 +106,7 @@ class KambiumToolsCalibrate(KambiumBaseClass, KambiumConstantsClass):
             "stepper_enable:motor_off", self._reset_last_results
         )
 
-        # Register commands
         self.gcode = self.printer.lookup_object("gcode")
-
-        # Standard Kambium commands
-        self.gcode.register_command(
-            "KMB_TOOL_LOCATE_SENSOR",
-            self.cmd_KMB_TOOL_LOCATE_SENSOR,
-            desc=self.cmd_KMB_TOOL_LOCATE_SENSOR_help,
-        )
-        self.gcode.register_command(
-            "KMB_TOOL_CALIBRATE_OFFSET",
-            self.cmd_KMB_TOOL_CALIBRATE_OFFSET,
-            desc=self.cmd_KMB_TOOL_CALIBRATE_OFFSET_help,
-        )
-        self.gcode.register_command(
-            "KMB_TOOL_CALIBRATE_SAVE",
-            self.cmd_KMB_TOOL_CALIBRATE_SAVE,
-            desc=self.cmd_KMB_TOOL_CALIBRATE_SAVE_help,
-        )
-        self.gcode.register_command(
-            "KMB_TOOL_CALIBRATE_QUERY",
-            self.cmd_KMB_TOOL_CALIBRATE_QUERY,
-            desc=self.cmd_KMB_TOOL_CALIBRATE_QUERY_help,
-        )
-
 
     def _handle_connect(self):
         """Bind Kambium core and KambiumLog once all printer objects are initialized."""
@@ -147,6 +123,18 @@ class KambiumToolsCalibrate(KambiumBaseClass, KambiumConstantsClass):
             )
         except Exception:
             self.kambium = None
+
+        # Register G-code commands
+        handlers = [
+            "KMB_TOOL_LOCATE_SENSOR",
+            "KMB_TOOL_CALIBRATE_OFFSET",
+            "KMB_TOOL_CALIBRATE_SAVE",
+            "KMB_TOOL_CALIBRATE_QUERY",
+        ]
+        for cmd in handlers:
+            func = getattr(self, "cmd_" + cmd)
+            desc = getattr(self, "cmd_" + cmd + "_help", None)
+            self.gcode.register_command(cmd, func, desc=desc)
 
     def log_debug(self, msg: str):
         if self.log is not None:
