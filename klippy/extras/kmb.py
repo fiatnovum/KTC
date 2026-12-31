@@ -550,9 +550,9 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
 
     def _run_on_set_active_tool_gcode(self, tool: "kmb_tool.KambiumTool"):
         is_valid_tool = tool and tool not in self.INVALID_TOOLS
-        if is_valid_tool and getattr(tool, "_on_set_active_tool_gcode", ""):
+        if is_valid_tool and tool.has_gcode_template("_on_set_active_tool_gcode"):
             target = tool
-        elif getattr(self, "_on_set_active_tool_gcode", ""):
+        elif self.has_gcode_template("_on_set_active_tool_gcode"):
             target = self
         else:
             return

@@ -352,6 +352,11 @@ class KambiumBaseClass:
                     self.config, "", gcode_str
                 )
 
+    def has_gcode_template(self, template_attr: str) -> bool:
+        """Return True if the named G-code template attribute is non-empty."""
+        raw = getattr(self, template_attr, None)
+        return bool(raw and raw.strip())
+
     def run_gcode_template(
         self,
         template_attr: typing.Optional[str] = None,

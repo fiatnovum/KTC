@@ -98,7 +98,7 @@ class KambiumSafety:
         self._in_toolchange: bool = False
         self._reboot_timer = None
         self._pending_reboot_msg: typing.Optional[str] = None
-        self._pending_reboot_gcode: typing.Optional[str] = None
+        self._pending_reboot_template: typing.Optional[str] = None
         self._pending_reboot_tool: typing.Optional[typing.Any] = None
         self._drop_timer = None
         self._pending_drop_tool: typing.Optional[typing.Any] = None
@@ -371,7 +371,7 @@ class KambiumSafety:
                     self.printer.lookup_object("gcode").respond_info(msg)
 
                 self._run_gcode_callback(
-                    self._param_owner(tool_obj)._on_tool_dismount_gcode,
+                    "_on_tool_dismount_gcode",
                     tool=tool_obj,
                 )
 
@@ -427,7 +427,7 @@ class KambiumSafety:
                     self.printer.lookup_object("gcode").respond_info(msg)
 
                 self._run_gcode_callback(
-                    self._param_owner(tool_obj)._on_tool_mount_gcode,
+                    "_on_tool_mount_gcode",
                     tool=tool_obj,
                 )
 
@@ -447,7 +447,7 @@ class KambiumSafety:
                     self.printer.lookup_object("gcode").respond_info(msg)
 
                 self._run_gcode_callback(
-                    self._param_owner(tool_obj)._on_tool_mount_gcode,
+                    "_on_tool_mount_gcode",
                     tool=tool_obj,
                 )
 
@@ -549,7 +549,7 @@ class KambiumSafety:
             self.toolchanger.state = self.toolchanger.StateType.ERROR
             tool.state = tool.StateType.ERROR
             self._run_gcode_callback(
-                self._param_owner(tool)._on_tool_change_error_gcode,
+                "_on_tool_change_error_gcode",
                 tool=tool,
             )
             raise self.printer.command_error(msg)
@@ -609,7 +609,7 @@ class KambiumSafety:
             self.toolchanger.state = self.toolchanger.StateType.ERROR
             tool.state = tool.StateType.ERROR
             self._run_gcode_callback(
-                self._param_owner(tool)._on_tool_change_error_gcode,
+                "_on_tool_change_error_gcode",
                 tool=tool,
             )
             raise self.printer.command_error(msg)
@@ -714,8 +714,7 @@ class KambiumSafety:
             if self.toolchanger._kambium and tool and tool not in self.toolchanger.INVALID_TOOLS:
                 self.toolchanger._kambium.active_tool = tool
 
-            reboot_gcode = param_owner._on_reboot_tool_attached_gcode
-            self._schedule_reboot_action(msg, reboot_gcode, tool, delay)
+            self._schedule_reboot_action(msg, "_on_reboot_tool_attached_gcode", tool, delay)
         elif is_present is False and tool not in self.toolchanger.INVALID_TOOLS and tool is not None:
             # Active tool was tracked in persistent state, but physically NOT attached on reboot!
             msg = (
@@ -732,12 +731,12 @@ class KambiumSafety:
             tool.state = tool.StateType.ERROR
             if self.toolchanger._kambium:
                 self.toolchanger._kambium.active_tool = tool
-            self._schedule_reboot_action(msg, param_owner._on_tool_change_error_gcode, tool, delay)
+            self._schedule_reboot_action(msg, "_on_tool_change_error_gcode", tool, delay)
 
     def _schedule_reboot_action(
         self,
         msg: str,
-        gcode: str,
+        template_attr: str,
         tool: typing.Optional["kmb_tool.KambiumTool"],
         delay: float,
     ):
@@ -746,7 +745,7 @@ class KambiumSafety:
                 self.toolchanger.log.always(msg)
             else:
                 self.printer.lookup_object("gcode").respond_info(msg)
-            self._run_gcode_callback(gcode, tool=tool)
+            self._run_gcode_callback(template_attr, tool=tool)
             return
 
         reactor = self.printer.get_reactor()
@@ -755,7 +754,7 @@ class KambiumSafety:
             self._reboot_timer = None
 
         self._pending_reboot_msg = msg
-        self._pending_reboot_gcode = gcode
+        self._pending_reboot_template = template_attr
         self._pending_reboot_tool = tool
 
         self._reboot_timer = reactor.register_timer(
@@ -771,13 +770,13 @@ class KambiumSafety:
                     self.toolchanger.log.always(self._pending_reboot_msg)
                 else:
                     self.printer.lookup_object("gcode").respond_info(self._pending_reboot_msg)
-            if self._pending_reboot_gcode:
+            if self._pending_reboot_template:
                 self._run_gcode_callback(
-                    self._pending_reboot_gcode,
+                    self._pending_reboot_template,
                     tool=self._pending_reboot_tool,
                 )
         self._pending_reboot_msg = None
-        self._pending_reboot_gcode = None
+        self._pending_reboot_template = None
         self._pending_reboot_tool = None
         return self.printer.get_reactor().NEVER
 
@@ -825,7 +824,7 @@ class KambiumSafety:
             self.printer.lookup_object("gcode").respond_info(msg)
 
         self._run_gcode_callback(
-            self._param_owner(tool_obj)._on_tool_drop_gcode,
+            "_on_tool_drop_gcode",
             tool=tool_obj,
         )
 
@@ -841,7 +840,7 @@ class KambiumSafety:
             reactor.update_timer(self._reboot_timer, reactor.NEVER)
             self._reboot_timer = None
             self._pending_reboot_msg = None
-            self._pending_reboot_gcode = None
+            self._pending_reboot_template = None
             self._pending_reboot_tool = None
 
         # Give reactor a brief moment to process any pending async button state events
@@ -952,14 +951,17 @@ class KambiumSafety:
         ] + tool_reports
         return "\n".join(msg_lines)
 
-    def _run_gcode_callback(self, gcode_str: str, tool: typing.Optional["kmb_tool.KambiumTool"] = None):
-        if not gcode_str or not gcode_str.strip():
+    def _run_gcode_callback(self, template_attr: str, tool: typing.Optional["kmb_tool.KambiumTool"] = None):
+        if not template_attr:
+            return
+        owner = self._param_owner(tool)
+        if not owner.has_gcode_template(template_attr):
             return
         try:
             is_valid_tool = tool is not None and tool not in self.toolchanger.INVALID_TOOLS
             myself = tool if is_valid_tool else self.toolchanger
-            self.toolchanger.run_gcode_template(
-                gcode_str=gcode_str,
+            owner.run_gcode_template(
+                template_attr=template_attr,
                 myself=myself,
                 toolchanger=self.toolchanger,
             )
