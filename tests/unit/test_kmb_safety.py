@@ -106,6 +106,10 @@ class TestKambiumSafety(KambiumTestCase):
         # Toolchanger should recover to READY state
         self.assertEqual(self.tc.state, self.tc.StateType.READY)
 
+        # Query safety status
+        self.harness.run_gcode("KMB_SAFETY_QUERY")
+        self.assertTrue(any("Kambium SAFETY STATUS" in msg for msg in self.harness.printer.gcode.responses))
+
     def test_sensor_event_delay_filters_transient_vibration(self) -> None:
         """Verify transient switch chatter/vibration within event_delay window (250ms default) does not trigger error."""
         safety: KambiumSafety = self.tc.safety

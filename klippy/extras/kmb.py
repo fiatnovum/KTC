@@ -16,6 +16,7 @@ from .kmb_base import (
     KambiumBaseToolClass,
 )
 from .kmb_heater import HeaterStateType
+from . import kmb_safety
 
 # Only import these modules in Dev environment. Consult Dev_doc.md for more info.
 if typing.TYPE_CHECKING:
@@ -155,15 +156,12 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
             "KMB_TOOL_MAP_NR",
             "KMB_DEBUG_HEATERS",
             "KMB_DEBUG_TOOLS",
-            "KMB_SAFETY_UNLOCK",
-            "KMB_SAFETY_ENABLE",
-            "KMB_SAFETY_DISABLE",
-            "KMB_SAFETY_QUERY",
         ]
         for cmd in handlers:
             func = getattr(self, "cmd_" + cmd)
             desc = getattr(self, "cmd_" + cmd + "_help", None)
             self.gcode.register_command(cmd, func, False, desc)
+        kmb_safety.register_commands(self)
 
     def _handle_ready(self):
         """This method is called when the printer is ready to print."""
@@ -716,77 +714,66 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
         tc = getattr(tool, "toolchanger", None) if (tool is not None and tool not in self.INVALID_TOOLS) else None
         safety = getattr(tc, "safety", None) if tc is not None else None
         watch_drop_during_wait = (
-            safety is not None
-            and safety.enabled
-            and safety._in_toolchange
-            and safety.query_tool_present(tool) is True
+            safety is not None and safety.should_watch_drop_during_wait(tool)
         )
-        drop_delay = safety._resolve_event_delay(tool=tool) if watch_drop_during_wait else 0.0
-        drop_detected_at: typing.Optional[float] = None
+        if watch_drop_during_wait and safety is not None:
+            safety.reset_wait_drop_watch()
 
         self.log.always(
             f"Waiting for heater {heater_name} to reach {target_temp}"
             + f" with a tolerance of {tolerance}."
         )
 
-        while True:
-            curtime = reactor.monotonic()
+        try:
+            while True:
+                curtime = reactor.monotonic()
 
-            # Check if a safety error occurred (e.g. from KambiumSafety callback/timer)
-            if self._is_safety_error_active(tool):
-                raise self.printer.command_error(
-                    f"Kambium SAFETY: Aborting temperature wait for heater {heater_name} "
-                    "due to safety ERROR state."
-                )
+                # Check if a safety error occurred (e.g. from KambiumSafety callback/timer)
+                if self._is_safety_error_active(tool):
+                    raise self.printer.command_error(
+                        f"Kambium SAFETY: Aborting temperature wait for heater {heater_name} "
+                        "due to safety ERROR state."
+                    )
 
-            # Check if Klipper shut down
-            is_shutdown = getattr(self.printer, "is_shutdown", None)
-            if callable(is_shutdown) and is_shutdown():
-                raise self.printer.command_error(
-                    f"Aborting temperature wait for heater {heater_name} due to printer shutdown."
-                )
+                # Check if Klipper shut down
+                is_shutdown = getattr(self.printer, "is_shutdown", None)
+                if callable(is_shutdown) and is_shutdown():
+                    raise self.printer.command_error(
+                        f"Aborting temperature wait for heater {heater_name} due to printer shutdown."
+                    )
 
-            # If waiting inside a toolchange after the tool was already physically attached,
-            # monitor for unexpected tool drop instead of waiting until heating completes.
-            if watch_drop_during_wait and safety is not None and safety.enabled:
-                is_present = safety.query_tool_present(tool)
-                if is_present is False:
-                    if drop_detected_at is None:
-                        drop_detected_at = curtime
-                    if curtime - drop_detected_at >= drop_delay:
-                        safety._execute_tool_drop(
-                            curtime, tool, "while waiting for heater"
-                        )
-                        raise self.printer.command_error(
-                            f"Kambium SAFETY: Aborting temperature wait for heater {heater_name} "
-                            f"due to tool drop on '{tool.name}'."
-                        )
-                elif is_present is True:
-                    drop_detected_at = None
+                # If waiting inside a toolchange after the tool was already physically attached,
+                # monitor for unexpected tool drop instead of waiting until heating completes.
+                pause_duration = 0.25
+                if watch_drop_during_wait and safety is not None:
+                    next_pause = safety.check_drop_during_wait(
+                        tool, curtime, heater_name=heater_name
+                    )
+                    if next_pause is not None:
+                        pause_duration = next_pause
 
-            status = heater_obj.get_status(curtime)
-            target_temp = float(status["target"])
-            if target_temp <= LOWEST_ALLOWED_TEMPERATURE_TO_WAIT_FOR:
-                self.log.always(
-                    f"Wait for heater {heater_name} ended because target temperature was lowered to {target_temp}."
-                )
-                return
+                status = heater_obj.get_status(curtime)
+                target_temp = float(status["target"])
+                if target_temp <= LOWEST_ALLOWED_TEMPERATURE_TO_WAIT_FOR:
+                    self.log.always(
+                        f"Wait for heater {heater_name} ended because target temperature was lowered to {target_temp}."
+                    )
+                    return
 
-            if hasattr(heater_obj, "get_temp"):
-                current_temp, _ = heater_obj.get_temp(curtime)
-            else:
-                current_temp = float(status["temperature"])
+                if hasattr(heater_obj, "get_temp"):
+                    current_temp, _ = heater_obj.get_temp(curtime)
+                else:
+                    current_temp = float(status["temperature"])
 
-            min_temp = target_temp - tolerance
-            max_temp = target_temp + tolerance
-            if min_temp <= current_temp <= max_temp:
-                break
+                min_temp = target_temp - tolerance
+                max_temp = target_temp + tolerance
+                if min_temp <= current_temp <= max_temp:
+                    break
 
-            pause_duration = 0.25
-            if drop_detected_at is not None and drop_delay > 0.0:
-                remaining = drop_delay - (curtime - drop_detected_at)
-                pause_duration = max(0.05, min(0.1, remaining))
-            reactor.pause(curtime + pause_duration)
+                reactor.pause(curtime + pause_duration)
+        finally:
+            if watch_drop_during_wait and safety is not None:
+                safety.reset_wait_drop_watch()
 
         self.log.always("Wait for heater " + heater_name + " complete.")
 
@@ -1261,173 +1248,6 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
                 + f"- Time spent deselecting: \
                     {self.log.seconds_to_human_string(time_deselecting)}\n"
             )
-
-    cmd_KMB_SAFETY_UNLOCK_help = (
-        "[TOOLCHANGER=<name>]\n"
-        + "Unlock safety lockout, evaluate sensors or prior state, and synchronize tool status."
-    )
-
-    def cmd_KMB_SAFETY_UNLOCK(self, gcmd: "gcode.GCodeCommand"):
-        try:
-            tc_name = gcmd.get("TOOLCHANGER", None)
-            if tc_name:
-                tc = self.get_toolchanger_by_name(tc_name)
-                if not tc:
-                    raise gcmd.error(f"Toolchanger {tc_name} not found")
-            else:
-                tc = self.default_toolchanger
-
-            if not tc or not getattr(tc, "safety", None):
-                raise gcmd.error("No valid toolchanger or safety module found.")
-
-            tc.safety.unlock()
-        except Exception as e:
-            raise self.printer.command_error(
-                f"Error unlocking safety with command {gcmd.get_commandline()}: {str(e)}"
-            ) from e
-
-    cmd_KMB_SAFETY_ENABLE_help = (
-        "[TOOLCHANGER=<name>]\n"
-        + "Enable extended tool safety monitoring."
-    )
-
-    def cmd_KMB_SAFETY_ENABLE(self, gcmd: "gcode.GCodeCommand"):
-        try:
-            tc_name = gcmd.get("TOOLCHANGER", None)
-            if tc_name:
-                tc = self.get_toolchanger_by_name(tc_name)
-                if not tc:
-                    raise gcmd.error(f"Toolchanger {tc_name} not found")
-                toolchangers = [tc]
-            else:
-                toolchangers = list(self.all_toolchangers.values())
-
-            for tc in toolchangers:
-                if getattr(tc, "safety", None):
-                    tc.safety.enabled = True
-                    gcmd.respond_info(f"Kambium SAFETY: Monitoring enabled for toolchanger '{tc.name}'.")
-        except Exception as e:
-            raise self.printer.command_error(
-                f"Error enabling safety with command {gcmd.get_commandline()}: {str(e)}"
-            ) from e
-
-    cmd_KMB_SAFETY_DISABLE_help = (
-        "[TOOLCHANGER=<name>]\n"
-        + "Disable extended tool safety monitoring."
-    )
-
-    def cmd_KMB_SAFETY_DISABLE(self, gcmd: "gcode.GCodeCommand"):
-        try:
-            tc_name = gcmd.get("TOOLCHANGER", None)
-            if tc_name:
-                tc = self.get_toolchanger_by_name(tc_name)
-                if not tc:
-                    raise gcmd.error(f"Toolchanger {tc_name} not found")
-                toolchangers = [tc]
-            else:
-                toolchangers = list(self.all_toolchangers.values())
-
-            for tc in toolchangers:
-                if getattr(tc, "safety", None):
-                    tc.safety.enabled = False
-                    gcmd.respond_info(f"Kambium SAFETY: Monitoring disabled for toolchanger '{tc.name}'.")
-        except Exception as e:
-            raise self.printer.command_error(
-                f"Error disabling safety with command {gcmd.get_commandline()}: {str(e)}"
-            ) from e
-
-    cmd_KMB_SAFETY_QUERY_help = (
-        "[TOOLCHANGER=<name>] [TOOL=<name> | T=<index>]\n"
-        + "Query extended tool safety status and switch trigger states."
-    )
-
-    def cmd_KMB_SAFETY_QUERY(self, gcmd: "gcode.GCodeCommand"):
-        try:
-            tc_name = gcmd.get("TOOLCHANGER", None)
-            if tc_name:
-                tc = self.get_toolchanger_by_name(tc_name)
-                if not tc:
-                    raise gcmd.error(f"Toolchanger {tc_name} not found")
-            else:
-                tc = self.default_toolchanger
-
-            tool = self.get_tool_from_gcmd(gcmd, allow_invalid_active_tool=True, explicit=True)
-            if tool is None and tc:
-                if tc.selected_tool not in tc.INVALID_TOOLS and tc.selected_tool is not None:
-                    tool = tc.selected_tool
-                elif self.active_tool not in self.INVALID_TOOLS and self.active_tool is not None:
-                    tool = self.active_tool
-
-            if not tc or not getattr(tc, "safety", None):
-                raise gcmd.error("No valid toolchanger or safety module found.")
-
-            safety = tc.safety
-            is_present = safety.query_tool_present(tool)
-            if safety.carriage_sensor:
-                c_trig = "TRIGGERED" if safety.carriage_sensor.is_triggered() else "OPEN"
-                carriage_status = (
-                    f"{c_trig} (pin: {safety.carriage_sensor.pin_name}, state: {safety.carriage_sensor.state}, "
-                    f"events: {safety.carriage_sensor.event_count})"
-                )
-            else:
-                carriage_status = "NOT_CONFIGURED"
-
-            tool_reports = []
-            tools_to_report = list(tc.tools.values())
-            if not tools_to_report:
-                tools_to_report = [
-                    t for t in self.all_tools.values()
-                    if t not in self.INVALID_TOOLS and getattr(t, "toolchanger", None) == tc
-                ]
-
-            for t in tools_to_report:
-                th_sensor = getattr(t, "tool_present_sensor", None)
-                dk_sensor = getattr(t, "dock_sensor", None)
-                if th_sensor:
-                    th_trig = "TRIGGERED" if th_sensor.is_triggered() else "OPEN"
-                    tool_reports.append(
-                        f"// Toolhead Sensor ({t.name}): {th_trig} "
-                        f"(pin: {th_sensor.pin_name}, state: {th_sensor.state}, "
-                        f"events: {th_sensor.event_count})"
-                    )
-                else:
-                    tool_reports.append(f"// Toolhead Sensor ({t.name}): NOT_CONFIGURED")
-
-                if dk_sensor:
-                    dk_trig = "TRIGGERED" if dk_sensor.is_triggered() else "OPEN"
-                    tool_reports.append(
-                        f"// Dock Sensor ({t.name}): {dk_trig} "
-                        f"(pin: {dk_sensor.pin_name}, state: {dk_sensor.state}, "
-                        f"events: {dk_sensor.event_count})"
-                    )
-
-            if not tool_reports:
-                tool_reports.append("// Toolhead Sensor: NOT_CONFIGURED")
-                tool_reports.append("// Dock Sensor: NOT_CONFIGURED")
-
-            active_name = (
-                tool.name if tool and tool not in self.INVALID_TOOLS
-                else tc.selected_tool.name if getattr(tc, "selected_tool", None) and tc.selected_tool not in self.INVALID_TOOLS
-                else "None"
-            )
-
-            event_delay = safety._resolve_event_delay(tool=tool)
-
-            msg_lines = [
-                f"// --- Kambium SAFETY STATUS ({tc.name}) ---",
-                f"// Safety Enabled: {safety.enabled}",
-                f"// Toolchanger State: {tc.state}",
-                f"// Active / Selected Tool: {active_name}",
-                f"// Tool Present: {is_present}",
-                f"// Carriage Sensor: {carriage_status}",
-                f"// Event Delay: {event_delay:.3f}s",
-            ] + tool_reports
-            msg = "\n".join(msg_lines)
-            gcmd.respond_info(msg)
-        except Exception as e:
-            raise self.printer.command_error(
-                f"Error querying safety with command {gcmd.get_commandline()}: {str(e)}"
-            ) from e
 
 def load_config(config):
     return Kambium(config)

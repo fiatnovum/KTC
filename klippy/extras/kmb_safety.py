@@ -96,6 +96,7 @@ class KambiumSafety:
         self._drop_timer = None
         self._pending_drop_tool: typing.Optional[typing.Any] = None
         self._pending_drop_reason: typing.Optional[str] = None
+        self._wait_drop_detected_at: typing.Optional[float] = None
 
         # Register carriage sensor during __init__ before MCU connects and builds config
         pin = getattr(self.toolchanger, "tool_present_pin", None) or self.config.get("tool_present_pin", None)
@@ -137,46 +138,122 @@ class KambiumSafety:
                     callback=self._handle_sensor_change,
                 )
 
-    def _resolve_event_delay(
+    def _param_owner(
         self,
         tool: typing.Optional["kmb_tool.KambiumTool"] = None,
-    ) -> float:
-        """Resolves sensor event delay in seconds, defaulting to 0.25 (250ms)."""
-        for obj in (tool, self.toolchanger, getattr(self.toolchanger, "_kambium", None)):
-            if obj is not None and obj not in getattr(self.toolchanger, "INVALID_TOOLS", ()):
-                val = getattr(obj, "event_delay", None)
-                if val is not None:
-                    try:
-                        return float(val)
-                    except (ValueError, TypeError):
-                        pass
-        return 0.25
+    ):
+        """Returns the configured object whose inherited parameters apply (tool or toolchanger)."""
+        if tool is not None and tool not in self.toolchanger.INVALID_TOOLS:
+            return tool
+        return self.toolchanger
 
-    def _resolve_gcode_param(
+    def _iter_tools(self) -> list["kmb_tool.KambiumTool"]:
+        """Returns all tools belonging to this toolchanger."""
+        if self.toolchanger.tools:
+            return list(self.toolchanger.tools.values())
+        kambium = getattr(self.toolchanger, "_kambium", None)
+        if kambium is not None:
+            return [
+                t for t in kambium.all_tools.values()
+                if t not in self.toolchanger.INVALID_TOOLS
+                and getattr(t, "toolchanger", None) == self.toolchanger
+            ]
+        return []
+
+    def is_in_transition(
         self,
-        attr_name: str,
+        target_tool: typing.Optional["kmb_tool.KambiumTool"] = None,
+    ) -> bool:
+        """Returns True if the toolchanger, kambium, or any relevant tool is mid-transition."""
+        st = self.toolchanger.StateType
+        transition_states = (
+            st.NOT_CONFIGURED,
+            st.CONFIGURING,
+            st.CONFIGURED,
+            st.UNINITIALIZED,
+            st.INITIALIZING,
+            st.CHANGING,
+            st.ENGAGING,
+            st.DISENGAGING,
+            st.SELECTING,
+            st.DESELECTING,
+        )
+        active_states = (st.CHANGING, st.SELECTING, st.DESELECTING)
+
+        if self.toolchanger.state in transition_states:
+            return True
+
+        kambium = self.toolchanger._kambium
+        if kambium is not None and kambium.state in active_states:
+            return True
+
+        if (
+            target_tool is not None
+            and target_tool not in self.toolchanger.INVALID_TOOLS
+            and target_tool.state in transition_states
+        ):
+            return True
+
+        return any(t.state in active_states for t in self._iter_tools())
+
+    def reset_wait_drop_watch(self):
+        """Resets debounce state used while monitoring for drops during a heater wait."""
+        self._wait_drop_detected_at = None
+
+    def should_watch_drop_during_wait(
+        self,
         tool: typing.Optional["kmb_tool.KambiumTool"] = None,
-        default: str = "",
-    ) -> str:
-        """Resolves gcode parameter, prioritizing tool, then toolchanger, then top kambium object."""
-        for obj in (tool, self.toolchanger, getattr(self.toolchanger, "_kambium", None)):
-            if obj is not None and obj not in getattr(self.toolchanger, "INVALID_TOOLS", ()):
-                val = getattr(obj, attr_name, None)
-                if val:
-                    return val
-        return default
+    ) -> bool:
+        """Returns True if a temperature wait should monitor for an unexpected tool drop."""
+        return (
+            self.enabled
+            and self._in_toolchange
+            and self.query_tool_present(tool) is True
+        )
 
-    def _get_error_gcode(self, tool: typing.Optional["kmb_tool.KambiumTool"] = None) -> str:
-        return self._resolve_gcode_param("_on_tool_change_error_gcode", tool=tool, default="PAUSE")
+    def check_drop_during_wait(
+        self,
+        tool: typing.Optional["kmb_tool.KambiumTool"],
+        curtime: float,
+        heater_name: typing.Optional[str] = None,
+    ) -> typing.Optional[float]:
+        """Monitors for an unexpected tool drop while waiting for a heater.
 
-    def _get_drop_gcode(self, tool: typing.Optional["kmb_tool.KambiumTool"] = None) -> str:
-        return self._resolve_gcode_param("_on_tool_drop_gcode", tool=tool, default="PAUSE")
+        Returns a recommended shorter pause duration (seconds) while debouncing
+        a detected absence, or None for normal polling. If the drop persists
+        past event_delay, executes the tool drop handler and raises command_error.
+        """
+        if not self.enabled:
+            self._wait_drop_detected_at = None
+            return None
 
-    def _get_mount_gcode(self, tool: typing.Optional["kmb_tool.KambiumTool"] = None) -> str:
-        return self._resolve_gcode_param("_on_tool_mount_gcode", tool=tool, default="")
+        is_present = self.query_tool_present(tool)
+        if is_present is True:
+            self._wait_drop_detected_at = None
+            return None
 
-    def _get_dismount_gcode(self, tool: typing.Optional["kmb_tool.KambiumTool"] = None) -> str:
-        return self._resolve_gcode_param("_on_tool_dismount_gcode", tool=tool, default="")
+        if is_present is False:
+            drop_delay = float(self._param_owner(tool).event_delay)
+            if self._wait_drop_detected_at is None:
+                self._wait_drop_detected_at = curtime
+            elapsed = curtime - self._wait_drop_detected_at
+            if elapsed >= drop_delay:
+                self._wait_drop_detected_at = None
+                self._execute_tool_drop(curtime, tool, "while waiting for heater")
+                tool_name = (
+                    tool.name
+                    if tool is not None and tool not in self.toolchanger.INVALID_TOOLS
+                    else "unknown"
+                )
+                heater_detail = f" for heater {heater_name}" if heater_name else ""
+                raise self.printer.command_error(
+                    f"Kambium SAFETY: Aborting temperature wait{heater_detail} "
+                    f"due to tool drop on '{tool_name}'."
+                )
+            remaining = drop_delay - elapsed
+            return max(0.05, min(0.1, remaining))
+
+        return None
 
     def _is_printer_moving(self, eventtime: float) -> bool:
         # Check idle_timeout (standard Klipper printing check as in filament_switch_sensor)
@@ -215,43 +292,7 @@ class KambiumSafety:
         target_tool = tool if tool is not None else active_tool
 
         # Suppress automatic reactions during intentional tool transitions or unconfigured states
-        transition_states = (
-            self.toolchanger.StateType.NOT_CONFIGURED,
-            self.toolchanger.StateType.CONFIGURING,
-            self.toolchanger.StateType.CONFIGURED,
-            self.toolchanger.StateType.UNINITIALIZED,
-            self.toolchanger.StateType.INITIALIZING,
-            self.toolchanger.StateType.CHANGING,
-            self.toolchanger.StateType.ENGAGING,
-            self.toolchanger.StateType.DISENGAGING,
-            self.toolchanger.StateType.SELECTING,
-            self.toolchanger.StateType.DESELECTING,
-        )
-        if tc_state in transition_states:
-            return
-
-        if self.toolchanger._kambium is not None and self.toolchanger._kambium.state in (
-            self.toolchanger.StateType.CHANGING,
-            self.toolchanger.StateType.SELECTING,
-            self.toolchanger.StateType.DESELECTING,
-        ):
-            return
-
-        if (
-            target_tool is not None
-            and target_tool not in self.toolchanger.INVALID_TOOLS
-            and target_tool.state in transition_states
-        ):
-            return
-
-        if any(
-            t.state in (
-                self.toolchanger.StateType.SELECTING,
-                self.toolchanger.StateType.DESELECTING,
-                self.toolchanger.StateType.CHANGING,
-            )
-            for t in self.toolchanger.tools.values()
-        ):
+        if self.is_in_transition(target_tool):
             return
 
         # --- SENSOR STATE: UNTRIGGERED (False) -> Tool Detached / Dismounted / Dropped ---
@@ -270,7 +311,7 @@ class KambiumSafety:
                 tool_obj = active_tool if active_tool and active_tool not in self.toolchanger.INVALID_TOOLS else tool
                 reason = "during motion" if is_moving else "while mounted by machine"
 
-                delay = self._resolve_event_delay(tool=tool_obj)
+                delay = float(self._param_owner(tool_obj).event_delay)
                 if delay > 0.0:
                     if self._drop_timer is None:
                         self._pending_drop_tool = tool_obj
@@ -319,7 +360,7 @@ class KambiumSafety:
                     self.printer.lookup_object("gcode").respond_info(msg)
 
                 self._run_gcode_callback(
-                    self._get_dismount_gcode(tool=tool_obj),
+                    self._param_owner(tool_obj)._on_tool_dismount_gcode,
                     tool=tool_obj,
                 )
 
@@ -375,7 +416,7 @@ class KambiumSafety:
                     self.printer.lookup_object("gcode").respond_info(msg)
 
                 self._run_gcode_callback(
-                    self._get_mount_gcode(tool=tool_obj),
+                    self._param_owner(tool_obj)._on_tool_mount_gcode,
                     tool=tool_obj,
                 )
 
@@ -395,19 +436,13 @@ class KambiumSafety:
                     self.printer.lookup_object("gcode").respond_info(msg)
 
                 self._run_gcode_callback(
-                    self._get_mount_gcode(tool=tool_obj),
+                    self._param_owner(tool_obj)._on_tool_mount_gcode,
                     tool=tool_obj,
                 )
 
     def get_physically_attached_tool(self) -> typing.Optional["kmb_tool.KambiumTool"]:
         """Scans all tools on this toolchanger to find which tool's present sensor is triggered."""
-        tools_list = list(self.toolchanger.tools.values())
-        if not tools_list and getattr(self.toolchanger, "_kambium", None):
-            tools_list = [
-                t for t in self.toolchanger._kambium.all_tools.values()
-                if t not in self.toolchanger.INVALID_TOOLS and getattr(t, "toolchanger", None) == self.toolchanger
-            ]
-        for tool in tools_list:
+        for tool in self._iter_tools():
             sensor = getattr(tool, "tool_present_sensor", None)
             if sensor is not None and sensor.is_triggered():
                 return tool
@@ -437,15 +472,9 @@ class KambiumSafety:
             return True
 
         # Check all configured tool sensors on this toolchanger
-        tools_list = list(self.toolchanger.tools.values())
-        if not tools_list and getattr(self.toolchanger, "_kambium", None):
-            tools_list = [
-                t for t in self.toolchanger._kambium.all_tools.values()
-                if t not in self.toolchanger.INVALID_TOOLS and getattr(t, "toolchanger", None) == self.toolchanger
-            ]
         tool_sensors = [
             t.tool_present_sensor
-            for t in tools_list
+            for t in self._iter_tools()
             if getattr(t, "tool_present_sensor", None) is not None
         ]
         if tool_sensors:
@@ -463,15 +492,9 @@ class KambiumSafety:
                 getattr(tool, "tool_present_sensor", None) is not None
                 or self.carriage_sensor is not None
             )
-        tools_list = list(self.toolchanger.tools.values())
-        if not tools_list and getattr(self.toolchanger, "_kambium", None):
-            tools_list = [
-                t for t in self.toolchanger._kambium.all_tools.values()
-                if t not in self.toolchanger.INVALID_TOOLS and getattr(t, "toolchanger", None) == self.toolchanger
-            ]
         return (
             self.carriage_sensor is not None
-            or any(getattr(t, "tool_present_sensor", None) is not None for t in tools_list)
+            or any(getattr(t, "tool_present_sensor", None) is not None for t in self._iter_tools())
         )
 
     def verify_tool_pickup(self, tool: "kmb_tool.KambiumTool"):
@@ -515,7 +538,7 @@ class KambiumSafety:
             self.toolchanger.state = self.toolchanger.StateType.ERROR
             tool.state = tool.StateType.ERROR
             self._run_gcode_callback(
-                self._get_error_gcode(tool=tool),
+                self._param_owner(tool)._on_tool_change_error_gcode,
                 tool=tool,
             )
             raise self.printer.command_error(msg)
@@ -575,7 +598,7 @@ class KambiumSafety:
             self.toolchanger.state = self.toolchanger.StateType.ERROR
             tool.state = tool.StateType.ERROR
             self._run_gcode_callback(
-                self._get_error_gcode(tool=tool),
+                self._param_owner(tool)._on_tool_change_error_gcode,
                 tool=tool,
             )
             raise self.printer.command_error(msg)
@@ -595,15 +618,10 @@ class KambiumSafety:
                 self.toolchanger.TOOL_UNKNOWN.name.lower(),
             ):
                 matched = None
-                for t_name, t_obj in self.toolchanger.tools.items():
-                    if t_name.lower() == persisted_name:
+                for t_obj in self._iter_tools():
+                    if t_obj.name.lower() == persisted_name:
                         matched = t_obj
                         break
-                if matched is None and getattr(self.toolchanger, "_kambium", None):
-                    for t_name, t_obj in self.toolchanger._kambium.all_tools.items():
-                        if t_name.lower() == persisted_name and getattr(t_obj, "toolchanger", None) == self.toolchanger:
-                            matched = t_obj
-                            break
                 if matched:
                     tool = matched
                     self.toolchanger.selected_tool = tool
@@ -644,17 +662,8 @@ class KambiumSafety:
             if tool is not None and tool not in self.toolchanger.INVALID_TOOLS:
                 is_attached = True
 
-        delay = (
-            getattr(tool, "on_reboot_tool_attached_delay", None)
-            if tool and tool not in self.toolchanger.INVALID_TOOLS
-            else None
-        )
-        if delay is None:
-            delay = getattr(self.toolchanger, "on_reboot_tool_attached_delay", None)
-        if delay is None and self.toolchanger._kambium:
-            delay = getattr(self.toolchanger._kambium, "on_reboot_tool_attached_delay", None)
-        if delay is None:
-            delay = 2.0
+        param_owner = self._param_owner(tool)
+        delay = float(param_owner.on_reboot_tool_attached_delay)
 
         if is_attached:
             tool_name = (
@@ -679,12 +688,7 @@ class KambiumSafety:
             if self.toolchanger._kambium and tool and tool not in self.toolchanger.INVALID_TOOLS:
                 self.toolchanger._kambium.active_tool = tool
 
-            reboot_gcode = (
-                getattr(tool, "_on_reboot_tool_attached_gcode", None)
-                or getattr(self.toolchanger, "_on_reboot_tool_attached_gcode", None)
-                or (getattr(self.toolchanger._kambium, "_on_reboot_tool_attached_gcode", None) if self.toolchanger._kambium else None)
-                or ""
-            )
+            reboot_gcode = param_owner._on_reboot_tool_attached_gcode
             self._schedule_reboot_action(msg, reboot_gcode, tool, delay)
         elif is_present is False and tool not in self.toolchanger.INVALID_TOOLS and tool is not None:
             # Active tool was tracked in persistent state, but physically NOT attached on reboot!
@@ -702,7 +706,7 @@ class KambiumSafety:
             tool.state = tool.StateType.ERROR
             if self.toolchanger._kambium:
                 self.toolchanger._kambium.active_tool = tool
-            self._schedule_reboot_action(msg, self._get_error_gcode(tool=tool), tool, delay)
+            self._schedule_reboot_action(msg, param_owner._on_tool_change_error_gcode, tool, delay)
 
     def _schedule_reboot_action(
         self,
@@ -795,7 +799,7 @@ class KambiumSafety:
             self.printer.lookup_object("gcode").respond_info(msg)
 
         self._run_gcode_callback(
-            self._get_drop_gcode(tool=tool_obj),
+            self._param_owner(tool_obj)._on_tool_drop_gcode,
             tool=tool_obj,
         )
 
@@ -871,6 +875,64 @@ class KambiumSafety:
         else:
             self.printer.lookup_object("gcode").respond_info(msg)
 
+    def format_status(self, tool: typing.Optional["kmb_tool.KambiumTool"] = None) -> str:
+        """Formats a human-readable safety status report for KMB_SAFETY_QUERY."""
+        tc = self.toolchanger
+        is_present = self.query_tool_present(tool)
+        if self.carriage_sensor:
+            c_trig = "TRIGGERED" if self.carriage_sensor.is_triggered() else "OPEN"
+            carriage_status = (
+                f"{c_trig} (pin: {self.carriage_sensor.pin_name}, state: {self.carriage_sensor.state}, "
+                f"events: {self.carriage_sensor.event_count})"
+            )
+        else:
+            carriage_status = "NOT_CONFIGURED"
+
+        tool_reports = []
+        for t in self._iter_tools():
+            th_sensor = getattr(t, "tool_present_sensor", None)
+            dk_sensor = getattr(t, "dock_sensor", None)
+            if th_sensor:
+                th_trig = "TRIGGERED" if th_sensor.is_triggered() else "OPEN"
+                tool_reports.append(
+                    f"// Toolhead Sensor ({t.name}): {th_trig} "
+                    f"(pin: {th_sensor.pin_name}, state: {th_sensor.state}, "
+                    f"events: {th_sensor.event_count})"
+                )
+            else:
+                tool_reports.append(f"// Toolhead Sensor ({t.name}): NOT_CONFIGURED")
+
+            if dk_sensor:
+                dk_trig = "TRIGGERED" if dk_sensor.is_triggered() else "OPEN"
+                tool_reports.append(
+                    f"// Dock Sensor ({t.name}): {dk_trig} "
+                    f"(pin: {dk_sensor.pin_name}, state: {dk_sensor.state}, "
+                    f"events: {dk_sensor.event_count})"
+                )
+
+        if not tool_reports:
+            tool_reports.append("// Toolhead Sensor: NOT_CONFIGURED")
+            tool_reports.append("// Dock Sensor: NOT_CONFIGURED")
+
+        active_name = (
+            tool.name if tool and tool not in tc.INVALID_TOOLS
+            else tc.selected_tool.name if getattr(tc, "selected_tool", None) and tc.selected_tool not in tc.INVALID_TOOLS
+            else "None"
+        )
+
+        event_delay = float(self._param_owner(tool).event_delay)
+
+        msg_lines = [
+            f"// --- Kambium SAFETY STATUS ({tc.name}) ---",
+            f"// Safety Enabled: {self.enabled}",
+            f"// Toolchanger State: {tc.state}",
+            f"// Active / Selected Tool: {active_name}",
+            f"// Tool Present: {is_present}",
+            f"// Carriage Sensor: {carriage_status}",
+            f"// Event Delay: {event_delay:.3f}s",
+        ] + tool_reports
+        return "\n".join(msg_lines)
+
     def _run_gcode_callback(self, gcode_str: str, tool: typing.Optional["kmb_tool.KambiumTool"] = None):
         if not gcode_str or not gcode_str.strip():
             return
@@ -887,3 +949,106 @@ class KambiumSafety:
             if self.toolchanger.log:
                 self.toolchanger.log.always(msg)
             self.printer.lookup_object("gcode").respond_info(msg)
+
+
+def _resolve_target_toolchanger(kambium: "kmb.Kambium", gcmd):
+    tc_name = gcmd.get("TOOLCHANGER", None)
+    if tc_name:
+        tc = kambium.get_toolchanger_by_name(tc_name)
+        if not tc:
+            raise gcmd.error(f"Toolchanger {tc_name} not found")
+        return tc
+    return kambium.default_toolchanger
+
+
+def _resolve_target_toolchangers(kambium: "kmb.Kambium", gcmd):
+    tc_name = gcmd.get("TOOLCHANGER", None)
+    if tc_name:
+        tc = kambium.get_toolchanger_by_name(tc_name)
+        if not tc:
+            raise gcmd.error(f"Toolchanger {tc_name} not found")
+        return [tc]
+    return list(kambium.all_toolchangers.values())
+
+
+def register_commands(kambium: "kmb.Kambium"):
+    """Register KMB_SAFETY_* G-code commands on the printer's gcode dispatcher."""
+    gcode = kambium.gcode
+    printer = kambium.printer
+
+    cmd_unlock_help = (
+        "[TOOLCHANGER=<name>]\n"
+        + "Unlock safety lockout, evaluate sensors or prior state, and synchronize tool status."
+    )
+
+    def cmd_KMB_SAFETY_UNLOCK(gcmd):
+        try:
+            tc = _resolve_target_toolchanger(kambium, gcmd)
+            if not tc or not getattr(tc, "safety", None):
+                raise gcmd.error("No valid toolchanger or safety module found.")
+            tc.safety.unlock()
+        except Exception as e:
+            raise printer.command_error(
+                f"Error unlocking safety with command {gcmd.get_commandline()}: {str(e)}"
+            ) from e
+
+    cmd_enable_help = (
+        "[TOOLCHANGER=<name>]\n"
+        + "Enable extended tool safety monitoring."
+    )
+
+    def cmd_KMB_SAFETY_ENABLE(gcmd):
+        try:
+            for tc in _resolve_target_toolchangers(kambium, gcmd):
+                if getattr(tc, "safety", None):
+                    tc.safety.enabled = True
+                    gcmd.respond_info(f"Kambium SAFETY: Monitoring enabled for toolchanger '{tc.name}'.")
+        except Exception as e:
+            raise printer.command_error(
+                f"Error enabling safety with command {gcmd.get_commandline()}: {str(e)}"
+            ) from e
+
+    cmd_disable_help = (
+        "[TOOLCHANGER=<name>]\n"
+        + "Disable extended tool safety monitoring."
+    )
+
+    def cmd_KMB_SAFETY_DISABLE(gcmd):
+        try:
+            for tc in _resolve_target_toolchangers(kambium, gcmd):
+                if getattr(tc, "safety", None):
+                    tc.safety.enabled = False
+                    gcmd.respond_info(f"Kambium SAFETY: Monitoring disabled for toolchanger '{tc.name}'.")
+        except Exception as e:
+            raise printer.command_error(
+                f"Error disabling safety with command {gcmd.get_commandline()}: {str(e)}"
+            ) from e
+
+    cmd_query_help = (
+        "[TOOLCHANGER=<name>] [TOOL=<name> | T=<index>]\n"
+        + "Query extended tool safety status and switch trigger states."
+    )
+
+    def cmd_KMB_SAFETY_QUERY(gcmd):
+        try:
+            tc = _resolve_target_toolchanger(kambium, gcmd)
+            tool = kambium.get_tool_from_gcmd(gcmd, allow_invalid_active_tool=True, explicit=True)
+            if tool is None and tc:
+                if tc.selected_tool not in tc.INVALID_TOOLS and tc.selected_tool is not None:
+                    tool = tc.selected_tool
+                elif kambium.active_tool not in kambium.INVALID_TOOLS and kambium.active_tool is not None:
+                    tool = kambium.active_tool
+
+            if not tc or not getattr(tc, "safety", None):
+                raise gcmd.error("No valid toolchanger or safety module found.")
+
+            gcmd.respond_info(tc.safety.format_status(tool=tool))
+        except Exception as e:
+            raise printer.command_error(
+                f"Error querying safety with command {gcmd.get_commandline()}: {str(e)}"
+            ) from e
+
+    gcode.register_command("KMB_SAFETY_UNLOCK", cmd_KMB_SAFETY_UNLOCK, False, cmd_unlock_help)
+    gcode.register_command("KMB_SAFETY_ENABLE", cmd_KMB_SAFETY_ENABLE, False, cmd_enable_help)
+    gcode.register_command("KMB_SAFETY_DISABLE", cmd_KMB_SAFETY_DISABLE, False, cmd_disable_help)
+    gcode.register_command("KMB_SAFETY_QUERY", cmd_KMB_SAFETY_QUERY, False, cmd_query_help)
