@@ -14,6 +14,8 @@ import threading, queue, time, dataclasses
 import math, os.path, copy, operator
 import typing
 
+from .kmb_heater import HeaterStateType  # pylint: disable=relative-beyond-top-level
+
 # Only import these modules in Dev environment. Consult Dev_doc.md for more info.
 if typing.TYPE_CHECKING:
     try:
@@ -661,7 +663,7 @@ class KambiumLog:
                 # self.debug(
                 #     "track_heater_standby_start_for_standby_tools_having_heater: "
                 #     + f"Tool: {tool.name} .extruder.state: {tool.extruder.state}")
-                if tool.extruder.state == 1:
+                if tool.extruder.state == HeaterStateType.STANDBY:
                     # self.debug(
                     #     "track_heater_standby_start_for_standby_tools_having_heater: "
                     #     + f"Tool: {tool.name}: Is in Standby mode."
