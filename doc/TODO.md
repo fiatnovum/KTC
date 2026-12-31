@@ -44,9 +44,10 @@ Tightens the boundary between `Kambium` and `KambiumSafety` so neither reaches i
 ### Phase 4: Explicit State Model (Implement together)
 Must be done as one coordinated change across `kmb_base.py`, `kmb_toolchanger.py`, `kmb_tool.py`, and `kmb.py`:
 
-- [ ] **Remove upward state propagation from property setters** — Stop `KambiumBaseToolClass.state.setter` from mutating `toolchanger.state` / `kmb.active_tool`, and stop `KambiumToolchanger.state.setter` from mutating `kmb.state`.
-- [ ] **Make `kmb.state` a derived/aggregated property** — Compute overall state from all toolchangers (e.g., `ERROR` if any TC is in `ERROR`, `CHANGING` if any is changing, etc.) so one toolchanger doesn’t overwrite another’s status.
-- [ ] **Consolidate explicit state transitions** — Perform all state transitions explicitly inside `select()`, `deselect()`, `engage()`, `disengage()`, and `KambiumSafety` methods.
+- [x] **Remove upward state propagation from property setters** — Stop `KambiumBaseToolClass.state.setter` from mutating `toolchanger.state` / `kmb.active_tool`, and stop `KambiumToolchanger.state.setter` from mutating `kmb.state`.
+- [x] **Make `kmb.state` a derived/aggregated property** — Compute overall state from all toolchangers (e.g., `ERROR` if any TC is in `ERROR`, `CHANGING` if any is changing, etc.) so one toolchanger doesn’t overwrite another’s status.
+- [x] **Consolidate explicit state transitions** — Perform all state transitions explicitly inside `select()`, `deselect()`, `engage()`, `disengage()`, and `KambiumSafety` methods.
+- [x] Make all state transistions from macros optional. State before macro and after macro are set internally but any state override within scope of the macro callback is allowed.
 
 ---
 

@@ -32,7 +32,72 @@ class TestKambium(KambiumTestCase):
         self.assertIn("0", self.kambium.all_tools)
         self.assertIn("1", self.kambium.all_tools)
         self.assertIn("2", self.kambium.all_tools)
-        self.assertEqual(self.kambium.state, self.kambium.StateType.CONFIGURED)
+        self.assertEqual(self.kambium.state, self.kambium.StateType.READY)
+
+    def test_derived_kmb_state_precedence_and_local_states(self) -> None:
+        """Verify kmb.state aggregates bubbling states and treats others as local."""
+        tc = self.kambium.default_toolchanger
+        st = self.kambium.StateType
+
+        # Local states report READY at top level
+        for local_state in (
+            st.CONFIGURING,
+            st.CONFIGURED,
+            st.INITIALIZING,
+            st.INITIALIZED,
+            st.READY,
+            st.CHANGING,
+            st.ENGAGING,
+            st.DISENGAGING,
+            st.ENGAGED,
+            st.ACTIVE,
+        ):
+            tc.state = local_state
+            self.assertEqual(self.kambium.state, st.READY)
+
+        # Bubbling states propagate to top level
+        tc.state = st.UNINITIALIZED
+        self.assertEqual(self.kambium.state, st.UNINITIALIZED)
+        tc.state = st.NOT_CONFIGURED
+        self.assertEqual(self.kambium.state, st.NOT_CONFIGURED)
+        tc.state = st.ERROR
+        self.assertEqual(self.kambium.state, st.ERROR)
+
+        # Setting kmb.state directly fails when propagate_state is True
+        with self.assertRaises(Exception):
+            self.harness.run_gcode("KMB_SET_STATE STATE=READY")
+
+        # Empty toolchangers reports UNINITIALIZED
+        saved_tcs = self.kambium.all_toolchangers
+        self.kambium.all_toolchangers = {}
+        try:
+            self.assertEqual(self.kambium.state, st.UNINITIALIZED)
+        finally:
+            self.kambium.all_toolchangers = saved_tcs
+
+        # With propagate_state=False, kmb.state is manual
+        self.kambium.propagate_state = False
+        self.harness.run_gcode("KMB_SET_STATE STATE=CONFIGURED")
+        self.assertEqual(self.kambium.state, st.CONFIGURED)
+
+    def test_tool_and_tc_state_setters_do_not_propagate(self) -> None:
+        """Verify property setters do not mutate parent toolchanger or active_tool."""
+        tc = self.kambium.default_toolchanger
+        st = self.kambium.StateType
+        tc.state = st.READY
+        tc.selected_tool = self.kambium.TOOL_NONE
+        self.kambium.active_tool = self.kambium.TOOL_NONE
+
+        self.tool0.state = st.SELECTED
+        self.assertEqual(tc.state, st.READY)
+        self.assertEqual(tc.selected_tool, self.kambium.TOOL_NONE)
+
+        self.tool0.state = st.ACTIVE
+        self.assertEqual(tc.state, st.READY)
+        self.assertEqual(self.kambium.active_tool, self.kambium.TOOL_NONE)
+
+        tc.state = st.ERROR
+        self.assertEqual(self.kambium.state, st.ERROR)
 
     def test_global_offset_save(self) -> None:
         """Verify setting and adjusting global offsets via KMB_GLOBAL_OFFSET_SAVE."""

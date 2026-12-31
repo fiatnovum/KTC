@@ -142,14 +142,21 @@ class KambiumToolchanger(KambiumBaseChangerClass, KambiumConstantsClass):
         if self._init_gcode != "":
             self.log.trace(f"Initalizing kmb_toolchanger {self.name}.")
             self.run_gcode_template("_init_gcode")
-            # Check that the gcode has changed the state.
-            if self.state == self.StateType.CONFIGURED:
+            if self.state == self.StateType.ERROR:
                 raise self.config.error(
-                    ("kmb_toolchanger %s: init_gcode did not " % self.name)
-                    + "change the state. Use for example "
-                    + "'KMB_SET_STATE TOOLCHANGER={myself.name} STATE=READY' to "
-                    + "change the state to READY."
+                    f"kmb_toolchanger {self.name}: init_gcode failed. "
+                    "Check the logs for more information."
                 )
+            elif self.state in (self.StateType.INITIALIZING, self.StateType.CONFIGURED):
+                if self._kambium.propagate_state:
+                    self.state = self.StateType.READY
+                else:
+                    raise self.config.error(
+                        ("kmb_toolchanger %s: init_gcode did not " % self.name)
+                        + "change the state. Use for example "
+                        + "'KMB_SET_STATE TOOLCHANGER={myself.name} STATE=READY' to "
+                        + "change the state to READY."
+                    )
         else:
             self.state = self.StateType.READY
 
@@ -177,22 +184,23 @@ class KambiumToolchanger(KambiumBaseChangerClass, KambiumConstantsClass):
                 )
                 return
 
-            if self.state >= self.StateType.ENGAGING:
-                self.state = self.StateType.ENGAGING
+            self.state = self.StateType.ENGAGING
 
             self.run_gcode_template("_engage_gcode")
 
-            if (self.state == self.StateType.ENGAGING or
-                self.state == self.StateType.INITIALIZING):
+            if self.state == self.StateType.ERROR:
                 raise self.config.error(
-                    ("engage_gcode did not change the state. Use for example "
-                    + "'KMB_SET_STATE TOOLCHANGER={myself.name} STATE=ENGAGED' to "
-                    + "change the state to ENGAGED. Or ERROR if it failed.")
+                    "engage_gcode failed. Check the logs for more information."
                 )
-            elif self.state == self.StateType.ERROR:
-                raise self.config.error(
-                    "disengage_gcode failed. Check the logs for more information."
-                )
+            elif self.state in (self.StateType.ENGAGING, self.StateType.INITIALIZING):
+                if self._kambium.propagate_state:
+                    self.state = self.StateType.ENGAGED
+                else:
+                    raise self.config.error(
+                        ("engage_gcode did not change the state. Use for example "
+                        + "'KMB_SET_STATE TOOLCHANGER={myself.name} STATE=ENGAGED' to "
+                        + "change the state to ENGAGED. Or ERROR if it failed.")
+                    )
 
             self.log.changer_stats[self.name].engages += 1
             self.log.trace(f"kmb_toolchanger.engage(): Setting state to {self.state}.")
@@ -223,23 +231,24 @@ class KambiumToolchanger(KambiumBaseChangerClass, KambiumConstantsClass):
                 )
                 return
 
-            if self.state >= self.StateType.DISENGAGING:
-                self.state = self.StateType.DISENGAGING
+            self.state = self.StateType.DISENGAGING
 
             self.run_gcode_template("_disengage_gcode")
 
-            if (self.state == self.StateType.DISENGAGING or
-                self.state == self.StateType.INITIALIZING):
-                raise self.config.error(
-                    ("disengage_gcode did not "
-                    + "change the state. Use for example "
-                    + "'KMB_SET_STATE TOOLCHANGER={myself.name} STATE=READY' to "
-                    + "change the state to READY. Or ERROR if it failed.")
-                )
-            elif self.state == self.StateType.ERROR:
+            if self.state == self.StateType.ERROR:
                 raise self.config.error(
                     "disengage_gcode failed. Check the logs for more information."
                 )
+            elif self.state in (self.StateType.DISENGAGING, self.StateType.INITIALIZING):
+                if self._kambium.propagate_state:
+                    self.state = self.StateType.READY
+                else:
+                    raise self.config.error(
+                        ("disengage_gcode did not "
+                        + "change the state. Use for example "
+                        + "'KMB_SET_STATE TOOLCHANGER={myself.name} STATE=READY' to "
+                        + "change the state to READY. Or ERROR if it failed.")
+                    )
 
             self.log.changer_stats[self.name].disengages += 1
             self.log.trace("kmb_toolchanger.engage(): Setting state to %s." % self.state)
@@ -253,10 +262,8 @@ class KambiumToolchanger(KambiumBaseChangerClass, KambiumConstantsClass):
     @KambiumBaseChangerClass.state.setter
     def state(self, value):
         super(KambiumBaseChangerClass, type(self)).state.fset(self, value)  # type: ignore
-        if self._kambium.propagate_state:
-            self._kambium.state = value
 
-        if value == self.StateType.ERROR:
+        if self._state == self.StateType.ERROR and self.log is not None:
             self.log.always("Kambium Toolchanger %s is now in error state." % self.name)
 
     def get_status(self, eventtime=None):   # pylint: disable=unused-argument

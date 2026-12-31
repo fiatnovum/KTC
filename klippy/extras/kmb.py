@@ -134,7 +134,7 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
             self._recursive_configure_inherited_attributes, self.default_toolchanger)
 
         # Control that all tools and toolchangers are configured.
-        if self.state < self.StateType.CONFIGURED:
+        if self._state < self.StateType.CONFIGURED:
             raise ValueError("Kambium did not configure properly.")
         for tc in self.all_toolchangers.values():
             if tc.state < tc.StateType.CONFIGURED:
@@ -354,7 +354,7 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
         super().configure_inherited_params()
         # Get Offset from persistent storage
         self.global_offset = self.persistent_state.get("global_offset", self.global_offset)
-        self.state = self.StateType.CONFIGURED
+        self._state = self.StateType.CONFIGURED
 
     @property
     def active_tool(self) -> KambiumBaseToolClass:
@@ -395,10 +395,33 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
     def active_tool_n(self) -> int:
         return self.__active_tool.number
 
-    @KambiumBaseClass.state.setter
+    @property
+    def state(self):
+        if not self.propagate_state:
+            return self._state
+        if not self.all_toolchangers:
+            return self.StateType.UNINITIALIZED
+        tc_states = [tc.state for tc in self.all_toolchangers.values()]
+        for bubbling_state in (
+            self.StateType.ERROR,
+            self.StateType.NOT_CONFIGURED,
+            self.StateType.UNINITIALIZED,
+        ):
+            if bubbling_state in tc_states:
+                return bubbling_state
+        return self.StateType.READY
+
+    @state.setter
     def state(self, value):
-        self._state = value
-        if value == self.StateType.ERROR:
+        if self.propagate_state:
+            raise ValueError(
+                "Kambium top-level state is derived from toolchangers when "
+                "propagate_state is True and cannot be set directly. "
+                "Set state on a TOOL or TOOLCHANGER instead, or set "
+                "propagate_state: False."
+            )
+        super(Kambium, type(self)).state.fset(self, value)  # type: ignore
+        if self._state == self.StateType.ERROR and self.log is not None:
             self.log.always(f"Kambium {self.name} is in ERROR state.")
 
     cmd_KMB_TOOLCHANGER_SET_SELECTED_TOOL_help = (

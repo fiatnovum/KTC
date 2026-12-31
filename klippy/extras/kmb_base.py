@@ -264,9 +264,9 @@ class KambiumBaseClass:
         )
 
         # Check for circular inheritance.
-        if self.state >= self.StateType.CONFIGURED:
+        if self._state >= self.StateType.CONFIGURED:
             return
-        elif self.state == self.StateType.CONFIGURING:
+        elif self._state == self.StateType.CONFIGURING:
             raise ValueError("Can't configure inherited parameters while already configuring "
                              + self.config.get_name())
         # Ref. to kambium objects.
@@ -298,7 +298,7 @@ class KambiumBaseClass:
         if self.debug_init_profile is not None:
             self.log.trace("Kambium startup profile: " + str(self.debug_init_profile))
 
-        self.state = self.StateType.CONFIGURING
+        self._state = self.StateType.CONFIGURING
 
         # Get Offset from persistent storage
         self.offset = self.persistent_state.get("offset", [0.0, 0.0, 0.0])
@@ -594,24 +594,15 @@ class KambiumBaseToolClass(KambiumBaseClass):
 
     @KambiumBaseClass.state.setter
     def state(self, value):
-        '''Set state of the tool. If the tool is selected or active then the toolchanger
-        is also set to the same state.'''
+        '''Set state of the tool. Cross-element state transitions are performed
+        explicitly by lifecycle and safety methods, not by this setter.'''
         super(KambiumBaseToolClass, type(self)).state.fset(self, value) # type: ignore
 
         # TOOL_UNKNOWN and TOOL_NONE has no _kambium object.
         if self in KambiumConstantsClass.INVALID_TOOLS:
             return
 
-        if self._kambium.propagate_state:
-            self.toolchanger.state = value
-
-        if self.state == self.StateType.SELECTED and self._kambium.propagate_state:
-            self.toolchanger.selected_tool = self   # type: ignore # Child class
-        elif self.state == self.StateType.ACTIVE and self._kambium.propagate_state:
-            self.toolchanger.selected_tool = self   # type: ignore # Child class
-            self._kambium.active_tool = self
-
-        if value == self.StateType.ERROR:
+        if self._state == self.StateType.ERROR and self.log is not None:
             self.log.always("Kambium Tool %s is now in error state." % self.name)
 
     def select(self, final_selected=False):

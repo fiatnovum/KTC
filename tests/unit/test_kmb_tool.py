@@ -69,6 +69,38 @@ class TestKambiumTool(KambiumTestCase):
         self.assertEqual(fan.speed, 0.0)
         self.assertEqual(self.kambium.saved_fan_speed, 0.75)
 
+    def test_select_and_deselect_auto_transition_without_kmb_set_state(self) -> None:
+        """Verify macros omitting KMB_SET_STATE auto-transition when propagate_state is True."""
+        self.tool0._tool_select_gcode = "M117 Selecting without explicit state"
+        self.tool0._tool_deselect_gcode = "M117 Deselecting without explicit state"
+        self.tool0._compile_gcode_templates()
+
+        self.tool0.select(final_selected=True)
+        self.assertEqual(self.tool0.state, self.tool0.StateType.ACTIVE)
+        self.assertEqual(self.kambium.default_toolchanger.state, self.tool0.StateType.ENGAGED)
+        self.assertEqual(self.kambium.active_tool, self.tool0)
+
+        self.tool0.deselect()
+        self.assertEqual(self.tool0.state, self.tool0.StateType.READY)
+        self.assertEqual(self.kambium.default_toolchanger.state, self.tool0.StateType.READY)
+        self.assertEqual(self.kambium.active_tool, self.tool0.TOOL_NONE)
+
+    def test_select_and_deselect_require_macro_state_when_propagate_false(self) -> None:
+        """Verify macros omitting KMB_SET_STATE fail when propagate_state is False."""
+        self.kambium.propagate_state = False
+        self.tool0._tool_select_gcode = "M117 No state change"
+        self.tool0._tool_deselect_gcode = "M117 No state change"
+        self.tool0._compile_gcode_templates()
+
+        with self.assertRaises(Exception) as ctx:
+            self.tool0.select(final_selected=True)
+        self.assertIn("tool_select_gcode", str(ctx.exception))
+
+        self.tool0.state = self.tool0.StateType.ACTIVE
+        with self.assertRaises(Exception) as ctx:
+            self.tool0.deselect()
+        self.assertIn("tool_deselect_gcode", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

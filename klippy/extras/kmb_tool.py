@@ -143,7 +143,6 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
         self.run_with_profile(self.select, final_selected=True)
 
     def select(self, final_selected=False):
-        self.state = self.StateType.SELECTING
         try:
             self.log.always("Kambium Tool %s Selecting." % self.name)
             at = self._kambium.active_tool
@@ -214,28 +213,36 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
                 self.toolchanger.safety.begin_toolchange()
             try:
                 self.state = self.StateType.SELECTING
-                self.toolchanger.state = self.toolchanger.StateType.CHANGING
-                self._kambium.state = self.StateType.CHANGING
+                if self._kambium.propagate_state and self.toolchanger:
+                    self.toolchanger.state = self.toolchanger.StateType.CHANGING
                 self.run_gcode_template("_tool_select_gcode")
                 # Check that the gcode has changed the state.
             except Exception as e:
                 raise self.printer.command_error("Failed to run tool_select_gcode: " + str(e)) from e
-            if self.state == self.StateType.SELECTING:
-                raise self.config.error(
-                    ("tool_select_gcode has not changed the state while running "
-                    + "code in tool_select_gcode. Use for example "
-                    + "'KMB_SET_STATE TOOL={myself.name} STATE=SELECTED' to "
-                    + "indicate it is selected successfully. Or ERROR if it failed.")
-                )
-            elif self.state == self.StateType.ERROR:
+            if self.state == self.StateType.ERROR:
                 raise self.config.error(
                     ("tool_select_gcode changed the state to ERROR while running.")
                 )
+            elif self.state == self.StateType.SELECTING:
+                if self._kambium.propagate_state:
+                    self.state = self.StateType.SELECTED
+                else:
+                    raise self.config.error(
+                        ("tool_select_gcode has not changed the state while running "
+                        + "code in tool_select_gcode. Use for example "
+                        + "'KMB_SET_STATE TOOL={myself.name} STATE=SELECTED' to "
+                        + "indicate it is selected successfully. Or ERROR if it failed.")
+                    )
 
             # Extended Tool Safety: Verify tool pickup
             if self.toolchanger and getattr(self.toolchanger, "safety", None):
                 self.toolchanger.safety.verify_tool_pickup(self)
                 self.toolchanger.safety.set_mounted_by_machine(True)
+
+            if self.state == self.StateType.SELECTED and self._kambium.propagate_state:
+                if self.toolchanger:
+                    self.toolchanger.selected_tool = self
+                    self.toolchanger.state = self.toolchanger.StateType.ENGAGED
 
             if final_selected and self.state == self.StateType.SELECTED:
                 # Restore fan if has a fan.
@@ -250,15 +257,14 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
                 self._kambium.active_tool = self
                 self.log.track_tool_selected_start(self)
                 self.state = self.StateType.ACTIVE
-                if self.toolchanger:
-                    self.toolchanger.state = self.toolchanger.StateType.ENGAGED
 
             self.log.tool_stats[self.name].selects_completed += 1
 
         except Exception as e:
             self.log.always("Kambium Tool %s failed to select: %s" % (self.name, str(e)))
             self.state = self.StateType.ERROR
-            self._kambium.state = self.StateType.ERROR
+            if self._kambium.propagate_state and self.toolchanger:
+                self.toolchanger.state = self.toolchanger.StateType.ERROR
             raise e from e
         finally:
             self.log.track_tool_selecting_end(self)
@@ -267,9 +273,8 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
 
     def deselect(self):    # pylint: disable=arguments-differ
         self.state = self.StateType.DESELECTING
-        if self.toolchanger:
+        if self._kambium.propagate_state and self.toolchanger:
             self.toolchanger.state = self.toolchanger.StateType.CHANGING
-        self._kambium.state = self.StateType.CHANGING
         if self.toolchanger and getattr(self.toolchanger, "safety", None):
             self.toolchanger.safety.begin_toolchange()
             self.toolchanger.safety.set_mounted_by_machine(False)
@@ -303,18 +308,21 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
                 self.run_gcode_template("_tool_deselect_gcode")
             except Exception as e:
                 raise self.printer.command_error("Failed to run tool_deselect_gcode: " + str(e)) from e
-            # Check that the gcode has changed the state.
-            if self.state == self.StateType.DESELECTING:
+            # Check that the gcode did not set ERROR; auto-complete when propagate_state is True.
+            if self.state == self.StateType.ERROR:
                 raise self.config.error(
-                    ("tool_deselect_gcode has not changed the state while running "
-                    + "code in tool_select_gcode. Use for example "
-                    + "'KMB_SET_STATE TOOL={myself.name} STATE=SELECTED' to "
-                    + "indicate it is selected successfully. Or ERROR if it failed.")
+                    ("tool_deselect_gcode has changed the state to ERROR while running.")
                 )
-            elif self.state == self.StateType.ERROR:
-                raise self.config.error(
-                    ("tool_select_gcode has changed the state to ERROR while running.")
-                )
+            elif self.state == self.StateType.DESELECTING:
+                if self._kambium.propagate_state:
+                    self.state = self.StateType.READY
+                else:
+                    raise self.config.error(
+                        ("tool_deselect_gcode has not changed the state while running "
+                        + "code in tool_deselect_gcode. Use for example "
+                        + "'KMB_SET_STATE TOOL={myself.name} STATE=READY' to "
+                        + "indicate it is deselected successfully. Or ERROR if it failed.")
+                    )
 
             self._kambium.active_tool = self.TOOL_NONE  # Dropoff successfull
             if self.toolchanger:
@@ -327,14 +335,12 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
             if self.toolchanger and getattr(self.toolchanger, "safety", None):
                 self.toolchanger.safety.verify_tool_dropoff(self)
 
-            if self.toolchanger:
+            if self._kambium.propagate_state and self.toolchanger:
                 self.toolchanger.state = self.toolchanger.StateType.READY
-            self._kambium.state = self.StateType.READY
         except Exception as e:
             self.log.always("Kambium Tool %s failed to deselect: %s" % (self.name, str(e)))
             self.state = self.StateType.ERROR
-            self._kambium.state = self.StateType.ERROR
-            if self.toolchanger:
+            if self._kambium.propagate_state and self.toolchanger:
                 self.toolchanger.state = self.toolchanger.StateType.ERROR
             raise e from e
         finally:

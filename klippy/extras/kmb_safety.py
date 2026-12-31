@@ -188,10 +188,6 @@ class KambiumSafety:
         if self.toolchanger.state in transition_states:
             return True
 
-        kambium = self.toolchanger._kambium
-        if kambium is not None and kambium.state in active_states:
-            return True
-
         if (
             target_tool is not None
             and target_tool not in self.toolchanger.INVALID_TOOLS
@@ -889,10 +885,6 @@ class KambiumSafety:
                 t.state = self.toolchanger.StateType.ENGAGED
             elif t.state == self.toolchanger.StateType.ERROR:
                 t.state = self.toolchanger.StateType.READY
-
-        # Clear error on top kambium object if it was in error
-        if self.toolchanger._kambium and self.toolchanger._kambium.state == self.toolchanger.StateType.ERROR:
-            self.toolchanger._kambium.state = self.toolchanger.state
 
         if self.toolchanger.log:
             self.toolchanger.log.always(msg)

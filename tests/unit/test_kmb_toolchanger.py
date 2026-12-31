@@ -53,6 +53,31 @@ class TestKambiumToolchanger(KambiumTestCase):
         with self.assertRaises(Exception):
             KambiumToolchanger(cfg)
 
+    def test_tc_macros_auto_transition_and_respect_propagate_flag(self) -> None:
+        """Verify initialize/engage/disengage auto-transition when propagate_state is True."""
+        self.tc._init_gcode = "M117 Init no state"
+        self.tc._engage_gcode = "M117 Engage no state"
+        self.tc._disengage_gcode = "M117 Disengage no state"
+        self.tc._compile_gcode_templates()
+
+        self.tc.state = self.tc.StateType.CONFIGURED
+        self.tc.initialize()
+        self.assertEqual(self.tc.state, self.tc.StateType.READY)
+
+        self.tc.engage()
+        self.assertEqual(self.tc.state, self.tc.StateType.ENGAGED)
+
+        self.tc.disengage()
+        self.assertEqual(self.tc.state, self.tc.StateType.READY)
+
+        # With propagate_state=False, missing KMB_SET_STATE raises
+        self.kambium.propagate_state = False
+        with self.assertRaises(Exception):
+            self.tc.engage()
+        self.tc.state = self.tc.StateType.ENGAGED
+        with self.assertRaises(Exception):
+            self.tc.disengage()
+
 
 if __name__ == "__main__":
     unittest.main()
