@@ -489,7 +489,7 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
 
     cmd_KMB_SET_STATE_help = (
         "[TOOLCHANGER=<name> | TOOL=<name> | T=<index>]\n"
-        + "[STATE=<ERROR | NOT_CONFIGURED | CONFIGURING | CONFIGURED | "
+        + "[STATE=<ERROR | DROPPED | NOT_CONFIGURED | CONFIGURING | CONFIGURED | "
         + "UNINITIALIZED | INITIALIZING | INITIALIZED | READY | CHANGING | "
         + "ENGAGING | SELECTING | DISENGAGING | DESELECTING | ENGAGED | "
         + "SELECTED | ACTIVE>]\n"
@@ -710,7 +710,7 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
         if self.state == self.StateType.ERROR:
             return True
         if tool is not None and tool not in self.INVALID_TOOLS:
-            if tool.state == self.StateType.ERROR:
+            if tool.state in (self.StateType.ERROR, self.StateType.DROPPED):
                 return True
             tc = getattr(tool, "toolchanger", None)
             if tc is not None and tc.state == tc.StateType.ERROR:
@@ -1101,6 +1101,11 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
         if tool.state == tool.StateType.ERROR:
             raise self.printer.command_error(
                 f"Tool '{tool.name}' is in ERROR state. "
+                "Run KMB_SAFETY_UNLOCK or inspect hardware before toolchanging."
+            )
+        if tool.state == tool.StateType.DROPPED:
+            raise self.printer.command_error(
+                f"Tool '{tool.name}' is in DROPPED state. "
                 "Run KMB_SAFETY_UNLOCK or inspect hardware before toolchanging."
             )
         if not _printer_is_homed_for_toolchange(tool.requires_axis_homed):

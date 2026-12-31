@@ -456,6 +456,7 @@ class KambiumBaseClass:
         """Constants for the status of the toolchanger.
         Using dataclasses to allow for easy traversal of the values."""
         ERROR= -50              # Toolchanger or tool is in error state.
+        DROPPED = -40           # Tool was dropped unexpectedly.
         NOT_CONFIGURED = -12    # Toolchanger or tool is not configured.
         CONFIGURING = -11       # Toolchanger or tool is configuring.
         CONFIGURED = -10        # Toolchanger or tool is configured but not initialized.
@@ -604,6 +605,8 @@ class KambiumBaseToolClass(KambiumBaseClass):
 
         if self._state == self.StateType.ERROR and self.log is not None:
             self.log.always("Kambium Tool %s is now in error state." % self.name)
+        elif self._state == self.StateType.DROPPED and self.log is not None:
+            self.log.always("Kambium Tool %s is now in dropped state." % self.name)
 
     def select(self, final_selected=False):
         pass

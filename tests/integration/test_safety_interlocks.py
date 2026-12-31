@@ -116,7 +116,7 @@ class TestTemperatureWaitSafetyInterlocks(KambiumTestCase):
             self.harness.run_gcode("KMB_TEMPERATURE_WAIT_WITH_TOLERANCE TOOL=0 TOLERANCE=2")
         self.assertIn("ERROR", str(ctx.exception))
         self.assertEqual(self.tc.state, self.tc.StateType.ERROR)
-        self.assertEqual(self.tool0.state, self.tool0.StateType.ERROR)
+        self.assertEqual(self.tool0.state, self.tool0.StateType.DROPPED)
         # Heater never reached target
         self.assertLess(self.heater.current_temp, 100.0)
 
@@ -140,7 +140,7 @@ class TestTemperatureWaitSafetyInterlocks(KambiumTestCase):
             self.harness.run_gcode("KMB_TEMPERATURE_WAIT_WITH_TOLERANCE TOOL=0 TOLERANCE=2")
         self.assertIn("tool drop", str(ctx.exception).lower())
         self.assertEqual(self.tc.state, self.tc.StateType.ERROR)
-        self.assertEqual(self.tool0.state, self.tool0.StateType.ERROR)
+        self.assertEqual(self.tool0.state, self.tool0.StateType.DROPPED)
         self.tc.safety.end_toolchange()
 
     def test_temperature_wait_allows_open_switch_when_preheating_before_pickup(self) -> None:

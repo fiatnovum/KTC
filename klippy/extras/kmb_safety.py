@@ -343,7 +343,10 @@ class KambiumSafety:
                 if self.toolchanger.state != self.toolchanger.StateType.ERROR:
                     self.toolchanger.state = self.toolchanger.StateType.READY
                 if tool_obj and tool_obj not in self.toolchanger.INVALID_TOOLS:
-                    if tool_obj.state != self.toolchanger.StateType.ERROR:
+                    if tool_obj.state not in (
+                        self.toolchanger.StateType.ERROR,
+                        self.toolchanger.StateType.DROPPED,
+                    ):
                         tool_obj.state = self.toolchanger.StateType.READY
 
                 self._mounted_by_machine = False
@@ -800,7 +803,7 @@ class KambiumSafety:
         )
 
         if tool_obj and tool_obj not in self.toolchanger.INVALID_TOOLS:
-            tool_obj.state = self.toolchanger.StateType.ERROR
+            tool_obj.state = self.toolchanger.StateType.DROPPED
 
         self.toolchanger.state = self.toolchanger.StateType.ERROR
         self._mounted_by_machine = False
@@ -883,7 +886,10 @@ class KambiumSafety:
         for t in self.toolchanger.tools.values():
             if tool_attached and t == self.toolchanger.selected_tool:
                 t.state = self.toolchanger.StateType.ENGAGED
-            elif t.state == self.toolchanger.StateType.ERROR:
+            elif t.state in (
+                self.toolchanger.StateType.ERROR,
+                self.toolchanger.StateType.DROPPED,
+            ):
                 t.state = self.toolchanger.StateType.READY
 
         if self.toolchanger.log:

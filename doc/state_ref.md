@@ -41,6 +41,7 @@
 ## ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) **STATE_TYPE** Constant valuse that the state of  kambium, a tool or toolchanger can have.
 States can be set like: `KMB_SET_STATE TOOLCHANGER={myself.name} STATE=READY`
   - `ERROR` - Toolchanger or tool is in error state.
+  - `DROPPED` - Tool was dropped unexpectedly.
   - `NOT_CONFIGURED` - Toolchanger or tool is not configured.
   - `CONFIGURING` - Toolchanger or tool is configuring.
   - `CONFIGURED` - Toolchanger or tool is configured but not initialized.

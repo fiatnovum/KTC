@@ -164,9 +164,9 @@ class TestKambiumSafety(KambiumTestCase):
         # Advance past 0.25s event_delay
         self.harness.printer.reactor.advance_time(0.3)
 
-        # Toolchanger and tool should now be in ERROR state
+        # Toolchanger should be in ERROR state and tool in DROPPED state
         self.assertEqual(self.tc.state, self.tc.StateType.ERROR)
-        self.assertEqual(self.tool0.state, self.tool0.StateType.ERROR)
+        self.assertEqual(self.tool0.state, self.tool0.StateType.DROPPED)
 
     def test_sensor_event_delay_zero_immediate_drop(self) -> None:
         """Verify event_delay = 0 causes immediate drop detection without delay."""
