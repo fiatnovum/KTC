@@ -89,7 +89,7 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
         ] = {}
         self.all_heaters: dict[str, "kmb_heater.KambiumHeater"] = {}
 
-        self.__active_tool = self.TOOL_UNKNOWN  # The currently active tool.
+        self._active_tool = self.TOOL_UNKNOWN  # The currently active tool.
 
         # Gets the name here and connects to a toolchanger object later
         # when all objects are loaded.
@@ -358,7 +358,7 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
 
     @property
     def active_tool(self) -> KambiumBaseToolClass:
-        return self.__active_tool
+        return self._active_tool
 
     @active_tool.setter
     def active_tool(self, value: typing.Union[str, KambiumBaseToolClass]):
@@ -379,12 +379,12 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
                 + " or an int representing the current tool number."
             )
 
-        self.__active_tool = tool
+        self._active_tool = tool
 
         # Set the active tool in the toolchanger if not TOOL_NONE or TOOL_UNKNOWN.
-        if self.__active_tool.toolchanger is not None:
-            if self.__active_tool.toolchanger.selected_tool != tool:
-                self.__active_tool.toolchanger.selected_tool = tool  # type: ignore # subclassing
+        if self._active_tool.toolchanger is not None:
+            if self._active_tool.toolchanger.selected_tool != tool:
+                self._active_tool.toolchanger.selected_tool = tool  # type: ignore # subclassing
 
         self.log.trace("kmb.active_tool set to: " + tool.name)
 
@@ -393,7 +393,7 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
 
     @property
     def active_tool_n(self) -> int:
-        return self.__active_tool.number
+        return self._active_tool.number
 
     @property
     def state(self):

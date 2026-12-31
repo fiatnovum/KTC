@@ -271,8 +271,8 @@ class KambiumHeater:
         # Requred on Physical and virtual tool if any has heaters.
         self._standby_temp = 0
 
-        self.__active_to_standby_delay = DEFAULT_HEATER_ACTIVE_TO_STANDBY_DELAY
-        self.__standby_to_powerdown_delay = DEFAULT_HEATER_STANDBY_TO_POWERDOWN_DELAY
+        self._active_to_standby_delay = DEFAULT_HEATER_ACTIVE_TO_STANDBY_DELAY
+        self._standby_to_powerdown_delay = DEFAULT_HEATER_STANDBY_TO_POWERDOWN_DELAY
 
         self.klippy_heater = typing.cast(
             "klippy_heaters.Heater",
@@ -281,11 +281,11 @@ class KambiumHeater:
 
     @property
     def active_to_standby_delay(self) -> float:
-        return self.__active_to_standby_delay
+        return self._active_to_standby_delay
 
     @active_to_standby_delay.setter
     def active_to_standby_delay(self, value: float):
-        self.__active_to_standby_delay = value
+        self._active_to_standby_delay = value
         self.log.trace(
             f"Setting heater_active_to_standby_delay to {value} for heater {self.name}"
         )
@@ -297,11 +297,11 @@ class KambiumHeater:
 
     @property
     def standby_to_powerdown_delay(self) -> float:
-        return self.__standby_to_powerdown_delay
+        return self._standby_to_powerdown_delay
 
     @standby_to_powerdown_delay.setter
     def standby_to_powerdown_delay(self, value: float):
-        self.__standby_to_powerdown_delay = value
+        self._standby_to_powerdown_delay = value
         self.log.trace(
             f"Setting timer for standby to powerdown to {value} for heater {self.name}"
             + f" with state {self.state}"
