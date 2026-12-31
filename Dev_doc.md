@@ -312,3 +312,24 @@ class kambium_MeanLayerTime:
         - Check line once a second or twice a second, configurable.
 -Maybe using something from:
     https://github.com/Annex-Engineering/klipper_estimator
+
+## Kalico `klippy/plugins/` Import Guard
+
+When `klippy/plugins/` exists (e.g. on Kalico), `install.sh` symlinks `kmb_*.py` there instead of `klippy/extras/`. Kalico can load those files under `__package__ == "klippy.extras"`, which makes plain relative imports like `from .kmb_base import ...` fail with `ModuleNotFoundError: No module named 'klippy.extras.kmb_base'` because Python searches `klippy/extras/` instead of `klippy/plugins/`.
+
+To keep single module identity across all `kmb_*.py` files (avoiding duplicate module objects that break `isinstance()` checks), every module with top-level `from .kmb_*` imports includes this guard before its relative imports:
+
+```python
+# Ensure sibling kmb_*.py modules resolve when loaded from klippy/plugins/
+if __package__:
+    import os as _os, sys as _sys
+    _pkg = _sys.modules.get(__package__)
+    _dir = _os.path.dirname(_os.path.abspath(__file__))
+    if _pkg is not None and hasattr(_pkg, "__path__") and _dir not in _pkg.__path__:
+        _pkg.__path__.append(_dir)
+```
+
+- Uses `os.path.abspath(__file__)` (not `realpath`) so symlinked files inside `klippy/plugins/` add the `plugins/` directory itself.
+- Is a no-op on standard Klipper where `__file__` is already inside `klippy/extras/`.
+- Any **new** `kmb_*.py` module that does top-level `from .kmb_*` imports should include this snippet so it works regardless of `printer.cfg` section load order.
+- Note: the `try: from klippy.extras import foo except ImportError: from . import foo` pattern (used by plugins like `autotune_tmc`) only solves importing **built-in** Klipper extras from `klippy/extras/`, not sibling plugins in `klippy/plugins/` when `__package__` is `klippy.extras`.
