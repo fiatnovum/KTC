@@ -959,15 +959,21 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
                 f"Failing to resume all heaters: {str(e)}"
             ) from e
 
+    def set_global_offset(self, offset: list[float]):
+        """Update and persist the global XYZ offset."""
+        self.global_offset = list(offset)
+        self.persistent_state_set("global_offset", list(self.global_offset))
+
     def offset_from_gcmd(self, gcmd: "gcode.GCodeCommand", offset: list) -> list[float]:
+        result = list(offset)
         for axis in ("X", "Y", "Z"):
             pos = gcmd.get_float(axis, None)
             adjust = gcmd.get_float(axis + "_ADJUST", None)
             if pos is not None:
-                offset[XYZ_TO_INDEX[axis]] = pos
+                result[XYZ_TO_INDEX[axis]] = pos
             elif adjust is not None:
-                offset[XYZ_TO_INDEX[axis]] += adjust
-        return offset
+                result[XYZ_TO_INDEX[axis]] += adjust
+        return result
 
     cmd_KMB_TOOL_OFFSET_SAVE_help = (
         "Set and save the tool offset." + _TOOL_HELP + _OFFSET_HELP
@@ -977,19 +983,15 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
         self, gcmd: "gcode.GCodeCommand"
     ):  # pylint: disable=invalid-name
         tool: 'kmb_tool.KambiumTool' = self.get_tool_from_gcmd(gcmd)
-        if tool.offset is None:
-            tool.offset = [0.0, 0.0, 0.0]
-        tool.offset = self.offset_from_gcmd(gcmd, tool.offset)
-        tool.persistent_state_set("offset", tool.offset)
+        base_offset = tool.offset if tool.offset is not None else [0.0, 0.0, 0.0]
+        tool.set_offset(self.offset_from_gcmd(gcmd, base_offset))
         self.log.always(f"Tool {tool.name} offset set to: {tool.offset}")
 
     cmd_KMB_GLOBAL_OFFSET_SAVE_help = "Set the global tool offset" + _OFFSET_HELP
 
     def cmd_KMB_GLOBAL_OFFSET_SAVE(self, gcmd):  # pylint: disable=invalid-name
-        if self.global_offset is None:
-            self.global_offset = [0.0, 0.0, 0.0]
-        self.global_offset = self.offset_from_gcmd(gcmd, self.global_offset)
-        self.persistent_state_set("global_offset", self.global_offset)
+        base_offset = self.global_offset if self.global_offset is not None else [0.0, 0.0, 0.0]
+        self.set_global_offset(self.offset_from_gcmd(gcmd, base_offset))
         self.log.always(f"Global offset set to: {self.global_offset}")
 
     ###########################################

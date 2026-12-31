@@ -498,18 +498,18 @@ class KambiumBaseClass:
 
     @property
     def persistent_state(self) -> dict:
-        '''Return the persistent state from file.
+        '''Return a copy of the persistent state from file.
         Is initialized inside _handle_connect.
         Use persistent_state_set to set the state.'''
         c = self._get_type_for_persistent_state()
-        v: dict = self._kambium_persistent.content.get("State", {})
+        v: dict = self._kambium_persistent.get_section("State")
         return v.get(c, {})
 
     def persistent_state_set(self, key: str, value: typing.Any):
         '''Set the persistent state for the object. Use persistent_state to get the state.'''
         c = self._get_type_for_persistent_state()
 
-        state: dict = self._kambium_persistent.content.get("State", {}).get(c, {})
+        state: dict = self._kambium_persistent.get_section("State").get(c, {})
         state[key] = value
 
         self._kambium_persistent.save_value(c, state, "State", True)
@@ -612,6 +612,11 @@ class KambiumBaseToolClass(KambiumBaseClass):
             self.log.always("Kambium Tool %s is now in error state." % self.name)
         elif self._state == self.StateType.DROPPED and self.log is not None:
             self.log.always("Kambium Tool %s is now in dropped state." % self.name)
+
+    def set_offset(self, offset: list[float]):
+        """Update and persist this tool's XYZ offset."""
+        self.offset = list(offset)
+        self.persistent_state_set("offset", list(self.offset))
 
     def select(self, final_selected=False):
         pass

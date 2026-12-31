@@ -16,7 +16,7 @@
 # This module will also only save the variables when needed and no more.
 # This is to avoid excessive writes to the SD card and overhaed on the system.
 
-import os, os.path, ast, configparser, tempfile, typing
+import os, os.path, ast, configparser, copy, tempfile, typing
 
 # Only import these modules in Dev environment. Consult Dev_doc.md for more info.
 if typing.TYPE_CHECKING:
@@ -149,9 +149,13 @@ class KambiumPersisting:
         nextwake = eventtime + KAMBIUM_SAVE_VARIABLES_DELAY
         return nextwake
 
+    def get_section(self, section: str) -> dict:
+        """Return a deep copy of a persisted section dictionary."""
+        return copy.deepcopy(self.content.get(section, {}))
+
     def get_status(self, eventtime=None):   # pylint: disable=unused-argument
         status = {
-            "content": self.content,
+            "content": copy.deepcopy(self.content),
         }
         return status
 

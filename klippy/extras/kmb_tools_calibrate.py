@@ -513,17 +513,18 @@ class KambiumToolsCalibrate(KambiumBaseClass, KambiumConstantsClass):
         if self.kambium is not None:
             tool_param = gcmd.get("TOOL", None)
             if tool_param is not None and tool_param.strip().lower() == "global":
-                if self.kambium.global_offset is None:
-                    self.kambium.global_offset = [0.0, 0.0, 0.0]
-                else:
-                    self.kambium.global_offset = list(self.kambium.global_offset)
+                new_offset = (
+                    list(self.kambium.global_offset)
+                    if self.kambium.global_offset is not None
+                    else [0.0, 0.0, 0.0]
+                )
                 if save_x:
-                    self.kambium.global_offset[0] = round(self.last_result.x, 6)
+                    new_offset[0] = round(self.last_result.x, 6)
                 if save_y:
-                    self.kambium.global_offset[1] = round(self.last_result.y, 6)
+                    new_offset[1] = round(self.last_result.y, 6)
                 if save_z:
-                    self.kambium.global_offset[2] = round(self.last_result.z, 6)
-                self.kambium.persistent_state_set("global_offset", self.kambium.global_offset)
+                    new_offset[2] = round(self.last_result.z, 6)
+                self.kambium.set_global_offset(new_offset)
                 msg = f"Kambium Global offset set to: {self.kambium.global_offset}"
                 self.log_always(msg)
                 return
@@ -545,19 +546,19 @@ class KambiumToolsCalibrate(KambiumBaseClass, KambiumConstantsClass):
                     "Specify TOOL=<name> or T=<number>."
                 )
 
-            if target_tool.offset is None:
-                target_tool.offset = [0.0, 0.0, 0.0]
-            else:
-                target_tool.offset = list(target_tool.offset)
-
+            new_offset = (
+                list(target_tool.offset)
+                if target_tool.offset is not None
+                else [0.0, 0.0, 0.0]
+            )
             if save_x:
-                target_tool.offset[0] = round(self.last_result.x, 6)
+                new_offset[0] = round(self.last_result.x, 6)
             if save_y:
-                target_tool.offset[1] = round(self.last_result.y, 6)
+                new_offset[1] = round(self.last_result.y, 6)
             if save_z:
-                target_tool.offset[2] = round(self.last_result.z, 6)
+                new_offset[2] = round(self.last_result.z, 6)
 
-            target_tool.persistent_state_set("offset", target_tool.offset)
+            target_tool.set_offset(new_offset)
             self.last_calibrated_tool = target_tool.name
             msg = f"Kambium Tool {target_tool.name} offset set to: {target_tool.offset}"
             self.log_always(msg)

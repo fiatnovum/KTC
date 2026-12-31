@@ -181,7 +181,7 @@ class KambiumLog:
         self.trace("Loading persisted state.")
 
         # Load general statistics
-        loaded_stats: typing.Dict = self._kambium_persistent.content.get("Statistics", {})
+        loaded_stats: typing.Dict = self._kambium_persistent.get_section("Statistics")
         if loaded_stats == {}:
             self.debug("Did not find any saved statistics. Initialized empty.")
 
@@ -199,7 +199,7 @@ class KambiumLog:
         For example, load all persisted kmb_toolchanger stats from the Statistics section.
         Return a dict with the loaded items."""
 
-        loaded_stats: dict = self._kambium_persistent.content.get(section, {})
+        loaded_stats: dict = self._kambium_persistent.get_section(section)
         if loaded_stats == {}:
             self.debug("Did not find a saved %s section. Initialized empty." % section)
 
