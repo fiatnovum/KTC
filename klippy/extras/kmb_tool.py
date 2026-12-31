@@ -203,8 +203,6 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
                 return
 
             # Now we asume tool has been dropped if needed be.
-            # Increase the number of selects started.
-            self.log.tool_stats[self.name].selects_started += 1
             # Log the time it takes for tool mount.
             self.log.track_tool_selecting_start(self)
 
@@ -258,8 +256,6 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
                 self.log.track_tool_selected_start(self)
                 self.state = self.StateType.ACTIVE
 
-            self.log.tool_stats[self.name].selects_completed += 1
-
         except Exception as e:
             self.log.always("Kambium Tool %s failed to select: %s" % (self.name, str(e)))
             self.state = self.StateType.ERROR
@@ -284,7 +280,6 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
 
             self.log.track_tool_selected_end(self)
             self.log.track_tool_deselecting_start(self)
-            self.log.tool_stats[self.name].deselects_started += 1
 
             self.extruder.state = HeaterStateType.STANDBY
 
