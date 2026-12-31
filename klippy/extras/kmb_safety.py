@@ -73,6 +73,13 @@ class KambiumSwitchSensor:
     def is_triggered(self) -> bool:
         return self.state
 
+    def format_diagnostics(self) -> str:
+        return f"(pin: {self.pin_name}, state: {self.state}, events: {self.event_count})"
+
+    def format_status(self) -> str:
+        trig = "TRIGGERED" if self.is_triggered() else "OPEN"
+        return f"{trig} {self.format_diagnostics()}"
+
 
 class KambiumSafety:
     """Safety controller attached to a KambiumToolchanger."""
@@ -526,7 +533,7 @@ class KambiumSafety:
             sensor = getattr(tool, "tool_present_sensor", None) or self.carriage_sensor
             if sensor:
                 diag = (
-                    f" (pin: {sensor.pin_name}, state: {sensor.state}, events: {sensor.event_count}). "
+                    f" {sensor.format_diagnostics()}. "
                     "Invert pin logic with '!' in pin name if reversed (e.g. '!pin')"
                 )
             else:
@@ -589,7 +596,7 @@ class KambiumSafety:
                 detail = f"Switch indicates tool is still attached{diag}"
             else:
                 dock_sensor = getattr(tool, "dock_sensor", None)
-                diag = f" (pin: {dock_sensor.pin_name})" if dock_sensor else ""
+                diag = f" {dock_sensor.format_diagnostics()}" if dock_sensor else ""
                 detail = f"Dock sensor indicates tool not seated in dock{diag}"
             msg = (
                 f"Kambium SAFETY ERROR: Dropoff verification failed for tool '{tool.name}' "
@@ -902,11 +909,7 @@ class KambiumSafety:
         tc = self.toolchanger
         is_present = self.query_tool_present(tool)
         if self.carriage_sensor:
-            c_trig = "TRIGGERED" if self.carriage_sensor.is_triggered() else "OPEN"
-            carriage_status = (
-                f"{c_trig} (pin: {self.carriage_sensor.pin_name}, state: {self.carriage_sensor.state}, "
-                f"events: {self.carriage_sensor.event_count})"
-            )
+            carriage_status = self.carriage_sensor.format_status()
         else:
             carriage_status = "NOT_CONFIGURED"
 
@@ -915,21 +918,15 @@ class KambiumSafety:
             th_sensor = getattr(t, "tool_present_sensor", None)
             dk_sensor = getattr(t, "dock_sensor", None)
             if th_sensor:
-                th_trig = "TRIGGERED" if th_sensor.is_triggered() else "OPEN"
                 tool_reports.append(
-                    f"// Toolhead Sensor ({t.name}): {th_trig} "
-                    f"(pin: {th_sensor.pin_name}, state: {th_sensor.state}, "
-                    f"events: {th_sensor.event_count})"
+                    f"// Toolhead Sensor ({t.name}): {th_sensor.format_status()}"
                 )
             else:
                 tool_reports.append(f"// Toolhead Sensor ({t.name}): NOT_CONFIGURED")
 
             if dk_sensor:
-                dk_trig = "TRIGGERED" if dk_sensor.is_triggered() else "OPEN"
                 tool_reports.append(
-                    f"// Dock Sensor ({t.name}): {dk_trig} "
-                    f"(pin: {dk_sensor.pin_name}, state: {dk_sensor.state}, "
-                    f"events: {dk_sensor.event_count})"
+                    f"// Dock Sensor ({t.name}): {dk_sensor.format_status()}"
                 )
 
         if not tool_reports:
