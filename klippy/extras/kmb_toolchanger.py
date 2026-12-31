@@ -202,7 +202,7 @@ class KambiumToolchanger(KambiumBaseChangerClass, KambiumConstantsClass):
                         + "change the state to ENGAGED. Or ERROR if it failed.")
                     )
 
-            self.log.changer_stats[self.name].engages += 1
+            self.log.track_changer_engage(self)
             self.log.trace(f"kmb_toolchanger.engage(): Setting state to {self.state}.")
         except Exception as e:
             self.state = self.StateType.ERROR
@@ -250,7 +250,7 @@ class KambiumToolchanger(KambiumBaseChangerClass, KambiumConstantsClass):
                         + "change the state to READY. Or ERROR if it failed.")
                     )
 
-            self.log.changer_stats[self.name].disengages += 1
+            self.log.track_changer_disengage(self)
             self.log.trace("kmb_toolchanger.engage(): Setting state to %s." % self.state)
         except Exception as e:
             self.state = self.StateType.ERROR
