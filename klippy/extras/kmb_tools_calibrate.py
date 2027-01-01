@@ -389,7 +389,7 @@ class KambiumToolsCalibrate(KambiumBaseClass, KambiumConstantsClass):
 
     cmd_KMB_TOOL_CALIBRATE_OFFSET_help = (
         "Calibrate current tool offset relative to reference sensor location."
-        + "\n [AXIS=ALL|X|Y|Z] or [X=1] [Y=1] [Z=1] [TOOL: Tool name] [T: Tool number] [SAVE=0|1]"
+        + "\n [AXIS=ALL|X|Y|Z] or [X=1] [Y=1] [Z=1] [TOOL: Tool name] [T: Tool number] [SAVE=0|1] [APPLY=0|1]"
     )
 
     def cmd_KMB_TOOL_CALIBRATE_OFFSET(self, gcmd: "gcode.GCodeCommand"):
@@ -458,6 +458,7 @@ class KambiumToolsCalibrate(KambiumBaseClass, KambiumConstantsClass):
         "Save tool offset calibration to Kambium persistent storage or config."
         + "\n [TOOL: Tool name] or [T: Tool number]"
         + "\n [AXIS=ALL|X|Y|Z] or [X=1] [Y=1] [Z=1]"
+        + "\n [APPLY=0|1]"
         + "\n [SECTION: Config section] [ATTRIBUTE: Config attribute]"
         + "\n [MACRO: Macro name] [VARIABLE: Macro variable]"
     )
@@ -552,6 +553,17 @@ class KambiumToolsCalibrate(KambiumBaseClass, KambiumConstantsClass):
             self.last_calibrated_tool = target_tool.name
             msg = f"Kambium Tool {target_tool.name} offset set to: {target_tool.offset}"
             self.log_always(msg)
+            apply_param = gcmd.get("APPLY", None)
+            if apply_param is not None and self.parse_bool(str(apply_param)):
+                if not self.kambium.offset_transform.installed:
+                    self.log_always(
+                        "Cannot apply offset: apply_tool_offset is not enabled."
+                    )
+                else:
+                    self.kambium.sync_tool_offset()
+                    self.log_always(
+                        f"Applied offset: {self.kambium.offset_transform.active_offset}"
+                    )
             return
 
         raise gcmd.error(

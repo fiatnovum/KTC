@@ -1092,6 +1092,7 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
     cmd_KMB_TOOL_OFFSET_SAVE_help = (
         "Set and save a tool or toolchanger local offset."
         + _TOOL_HELP + " [TOOLCHANGER: Toolchanger name]" + _OFFSET_HELP
+        + " [APPLY=<0|1>]"
     )
 
     def cmd_KMB_TOOL_OFFSET_SAVE(
@@ -1099,16 +1100,45 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
     ):  # pylint: disable=invalid-name
         tc = self.get_toolchanger_from_gcmd(gcmd, explicit=True)
         tool = self.get_tool_from_gcmd(gcmd, explicit=True)
+        apply_param = gcmd.get("APPLY", None)
+        should_apply = apply_param is not None and self.parse_bool(str(apply_param))
+
         if tool is None and tc is not None:
             base_offset = tc.offset if tc.offset is not None else [0.0, 0.0, 0.0]
             tc.set_offset(self.offset_from_gcmd(gcmd, base_offset))
             self.log.always(f"Toolchanger {tc.name} offset set to: {tc.offset}")
+            if should_apply:
+                if not self.offset_transform.installed:
+                    self.log.always(
+                        "Cannot apply offset: apply_tool_offset is not enabled."
+                    )
+                elif tc.selected_tool in self.INVALID_TOOLS:
+                    self.offset_transform.set_active_offset(tc.effective_offset)
+                    self.log.always(
+                        f"Applied offset: {self.offset_transform.active_offset}"
+                    )
+                else:
+                    self.sync_tool_offset()
+                    self.log.always(
+                        f"Applied offset: {self.offset_transform.active_offset}"
+                    )
             return
+
         if tool is None:
             tool = self.get_tool_from_gcmd(gcmd)
         base_offset = tool.offset if tool.offset is not None else [0.0, 0.0, 0.0]
         tool.set_offset(self.offset_from_gcmd(gcmd, base_offset))
         self.log.always(f"Tool {tool.name} offset set to: {tool.offset}")
+        if should_apply:
+            if not self.offset_transform.installed:
+                self.log.always(
+                    "Cannot apply offset: apply_tool_offset is not enabled."
+                )
+            else:
+                self.sync_tool_offset()
+                self.log.always(
+                    f"Applied offset: {self.offset_transform.active_offset}"
+                )
 
     ###########################################
     # TOOL REMAPING                           #
