@@ -196,6 +196,43 @@ class TestKambium(KambiumTestCase):
         self.harness.run_gcode("KMB_TOOLCHANGER_SET_SELECTED_TOOL TOOL=0")
         self.assertEqual(self.kambium.default_toolchanger.selected_tool, self.tool0)
 
+    def test_set_active_tool_none_clears_selected_and_offset(self) -> None:
+        """Verify KMB_SET_ACTIVE_TOOL TOOL=tool_none clears toolchanger selection and offsets."""
+        tc = self.kambium.default_toolchanger
+        self.tool0.set_offset([1.0, -2.0, 0.5])
+        self.harness.run_gcode(f"KMB_SET_ACTIVE_TOOL TOOL={self.tool0.name}")
+        self.assertEqual(self.kambium.active_tool, self.tool0)
+        self.assertEqual(tc.selected_tool, self.tool0)
+        self.assertEqual(tc.active_tool, self.tool0)
+        self.assertEqual(self.kambium.global_offset, [1.0, -2.0, 0.5])
+
+        self.harness.run_gcode("KMB_SET_ACTIVE_TOOL TOOL=tool_none")
+        self.assertEqual(self.kambium.active_tool, self.kambium.TOOL_NONE)
+        self.assertEqual(tc.selected_tool, self.kambium.TOOL_NONE)
+        self.assertEqual(tc.active_tool, self.kambium.TOOL_NONE)
+        self.assertEqual(self.kambium.global_offset, [0.0, 0.0, 0.0])
+
+    def test_set_active_tool_none_when_kmb_active_already_none(self) -> None:
+        """Verify KMB_SET_ACTIVE_TOOL TOOL=tool_none clears stale default_toolchanger selection."""
+        tc = self.kambium.default_toolchanger
+        tc.selected_tool = self.tool0
+        tc.active_tool = self.tool0
+        self.kambium._active_tool = self.kambium.TOOL_NONE
+
+        self.harness.run_gcode("KMB_SET_ACTIVE_TOOL TOOL=tool_none")
+        self.assertEqual(self.kambium.active_tool, self.kambium.TOOL_NONE)
+        self.assertEqual(tc.selected_tool, self.kambium.TOOL_NONE)
+        self.assertEqual(tc.active_tool, self.kambium.TOOL_NONE)
+
+    def test_set_active_tool_unknown_clears_selected_and_active(self) -> None:
+        """Verify KMB_SET_ACTIVE_TOOL TOOL=tool_unknown updates toolchanger selected/active tool."""
+        tc = self.kambium.default_toolchanger
+        self.harness.run_gcode(f"KMB_SET_ACTIVE_TOOL TOOL={self.tool0.name}")
+        self.harness.run_gcode("KMB_SET_ACTIVE_TOOL TOOL=tool_unknown")
+        self.assertEqual(self.kambium.active_tool, self.kambium.TOOL_UNKNOWN)
+        self.assertEqual(tc.selected_tool, self.kambium.TOOL_UNKNOWN)
+        self.assertEqual(tc.active_tool, self.kambium.TOOL_UNKNOWN)
+
 
 if __name__ == "__main__":
     unittest.main()

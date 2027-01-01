@@ -785,8 +785,24 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
     def cmd_KMB_SET_ACTIVE_TOOL(
         self, gcmd: "gcode.GCodeCommand"
     ):  # pylint: disable=invalid-name
+        prev_tool = self.active_tool
         tool = self.get_tool_from_gcmd(gcmd)
         self.active_tool = tool
+        if tool in self.INVALID_TOOLS:
+            if prev_tool not in self.INVALID_TOOLS and prev_tool.toolchanger is not None:
+                prev_tc = prev_tool.toolchanger
+                if prev_tc.selected_tool == prev_tool:
+                    prev_tc.selected_tool = tool
+                root_tc = prev_tool.get_root_toolchanger()
+                if root_tc is not None and (
+                    root_tc == self.default_toolchanger
+                    or root_tc.active_tool == prev_tool
+                ):
+                    root_tc.active_tool = tool
+            elif self.default_toolchanger is not None:
+                self.default_toolchanger.selected_tool = tool
+                self.default_toolchanger.active_tool = tool
+        self.sync_tool_offset()
         self._run_on_set_active_tool_gcode(tool)
 
     def _run_on_set_active_tool_gcode(self, tool: "kmb_tool.KambiumTool"):
