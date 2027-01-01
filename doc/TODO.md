@@ -114,3 +114,34 @@ Independent add-on; does not block Phases 5A–5C:
 - Add selectable automatic calculation of active times based on previous times. Ex:
   - Mean Layer time Standby mode. - Save time at every layerchange and at toolchange set to mean time of last 3 layers *2 or at last layer *1.5 with a Maximum and a minimum time. Needs to be analyzed further.
   - Save the time it was in Standby last time and apply a fuzzfactor. Put tool in standby and heatup with presumption that next time will be aproximatley after the same time as last. +/- Fuzzfactor.
+- Infinite axis expansion with dynamic changes
+  - Upgrading [x, y, z] translations to full transforms (e.g., (translation, rotation) / 4×4 matrix)
+  - Dynamic parent_tool re-parenting at runtime (moving a sub-toolchanger between gantries)
+  - Relative coordinate-space queries (get_transform(from_node, to_node) via lowest common ancestor)
+
+### Tests
+- Check if it selects previous tool for deselecting a tool that needs tool selected.
+  - If T0 -> T11 -> Deselect_all should: Deselect T11, select T20, deselect T0, deselect T20.
+
+class kambium_MeanLayerTime:
+    def __init__(self, printer):
+        # Run before toolchange to set time like in StandbyToolTimer.
+        # Save time for last 5 (except for first) layers
+        # Provide a mean layer time.
+        # Have Tool have a min and max 2standby time.
+        # If mean time for 3 layers is higher than max, then set min time.
+        # Reset time if layer time is higher than max time. Pause or anything else that has happened.
+        # Method to reset layer times.
+        pass
+
+- Extruder -> heater_collection (HeaterCollectionWrapper)
+- Add context as constants that are inherited. Add a kambium._run_gcode_from_context()
+- Idea for preprocessing to get time of toolchange is using a module that has a opiton named time before ToolChange.
+  - CMD in GCODE before waiting for bed to reach temperature.
+  - The cmd is searching for T# commands that do toolchange.
+  - Parse chunks of rows before T# and see how much time it takes.
+    - If takes less than option above then add a chunk, but not more than untill previous T#.
+    - If takes more than option above then note row and have T# heat up when gcode file has been run past that command.
+    - Check line once a second or twice a second, configurable.
+  - Maybe using something from:
+    https://github.com/Annex-Engineering/klipper_estimator

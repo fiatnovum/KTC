@@ -282,37 +282,6 @@ Each tool has a id (name) (kmb_tool name) and a nr.
     When a child tool is selected it will be active on it's toolchanger and on kambium while the parent only on it's toolchanger.
 # Deselect: Tool is deselected and unloaded, be it a physical or a virtual on physical.
 
-## TESTS TO DO
-- Check if it selects previous tool for deselecting a tool that needs tool selected.
-- If T0 -> T11 -> Deselect_all should: Deselect T11, select T20, deselect T0, deselect T20.
-
-class kambium_MeanLayerTime:
-    def __init__(self, printer):
-        # Run before toolchange to set time like in StandbyToolTimer.
-        # Save time for last 5 (except for first) layers
-        # Provide a mean layer time.
-        # Have Tool have a min and max 2standby time.
-        # If mean time for 3 layers is higher than max, then set min time.
-        # Reset time if layer time is higher than max time. Pause or anything else that has happened.
-        # Method to reset layer times.
-        pass
-
-
-- Extruder -> heater_collection (HeaterCollectionWrapper)
-- Add context as constants that are inherited. Add a kambium._run_gcode_from_context()
-- Combine KMB_SET_STATUS with TOOL and TOOLCHANGER
-- Add Tn in addition to KMB_Tn
-
-- Idea for preprocessing to get time of toolchange is using a module that has a opiton named time before ToolChange.
-    - CMD in GCODE before waiting for bed to reach temperature.
-    - The cmd is searching for T# commands that do toolchange.
-    - Parse chunks of rows before T# and see how much time it takes.
-        - If takes less than option above then add a chunk, but not more than untill previous T#.
-        - If takes more than option above then note row and have T# heat up when gcode file has been run past that command.
-        - Check line once a second or twice a second, configurable.
--Maybe using something from:
-    https://github.com/Annex-Engineering/klipper_estimator
-
 ## Kalico `klippy/plugins/` Import Guard
 
 When `klippy/plugins/` exists (e.g. on Kalico), `install.sh` symlinks `kmb_*.py` there instead of `klippy/extras/`. Kalico can load those files under `__package__ == "klippy.extras"`, which makes plain relative imports like `from .kmb_base import ...` fail with `ModuleNotFoundError: No module named 'klippy.extras.kmb_base'` because Python searches `klippy/extras/` instead of `klippy/plugins/`.
