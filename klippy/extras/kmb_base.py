@@ -17,7 +17,7 @@ from enum import IntEnum, Enum
 if __package__:
     import os as _os, sys as _sys
     _pkg = _sys.modules.get(__package__)
-    _dir = _os.path.dirname(_os.path.abspath(__file__))
+    _dir = _os.path.dirname(_os.path.realpath(__file__))
     if _pkg is not None and hasattr(_pkg, "__path__") and _dir not in _pkg.__path__:
         _pkg.__path__.append(_dir)
 
