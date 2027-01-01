@@ -246,10 +246,11 @@ class TestKambiumOffsetTransform(KambiumTestCase):
         self.assertEqual(kambium.offset_transform.active_offset, [1.5, -2.0, 0.4])
 
         # When a tool is mounted, tool save with APPLY=1 syncs full global_offset
+        # (including unmounted bed_tc's masked base Z=0.25)
         t0.select(final_selected=True)
         self.harness.run_gcode("KMB_TOOL_OFFSET_SAVE TOOL=t0 X=0.5 Y=0.5 Z=0.1 APPLY=1")
-        self.assertEqual(kambium.global_offset, [2.0, -1.5, 0.5])
-        self.assertEqual(kambium.offset_transform.active_offset, [2.0, -1.5, 0.5])
+        self.assertEqual(kambium.global_offset, [2.0, -1.5, 0.75])
+        self.assertEqual(kambium.offset_transform.active_offset, [2.0, -1.5, 0.75])
 
 
 if __name__ == "__main__":

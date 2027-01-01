@@ -191,6 +191,51 @@ class TestKambiumSafety(KambiumTestCase):
         # Should immediately be in ERROR
         self.assertEqual(self.tc.state, self.tc.StateType.ERROR)
 
+    def test_manual_attach_detected_while_configured_on_reboot(self) -> None:
+        """Manual tool attachment sensor event is processed even when tc/tool are CONFIGURED (init_mode: manual)."""
+        safety: KambiumSafety = self.tc.safety
+        cfg = self.harness.get_config_wrapper("kmb_toolchanger toolchanger")
+        sensor = KambiumSwitchSensor(
+            self.harness.printer,
+            cfg,
+            "gpio_reboot_t0",
+            callback=lambda et, s: safety.handle_sensor_change(et, s, tool=self.tool0),
+        )
+        self.tool0.tool_present_sensor = sensor
+        self.tc.selected_tool = self.tc.TOOL_UNKNOWN
+        self.tc.state = self.tc.StateType.CONFIGURED
+        self.tool0.state = self.tool0.StateType.CONFIGURED
+
+        sensor._handle_button_event(self.harness.printer.reactor.monotonic() + 2.0, 1)
+        self.assertEqual(self.tc.selected_tool, self.tool0)
+        self.assertEqual(self.tc.state, self.tc.StateType.ENGAGED)
+        self.assertEqual(self.tool0.state, self.tool0.StateType.ENGAGED)
+
+    def test_reboot_check_runs_when_configured_and_detects_swapped_tool(self) -> None:
+        """check_reboot_state runs for CONFIGURED toolchanger and detects a physically attached tool."""
+        safety: KambiumSafety = self.tc.safety
+        cfg0 = self.harness.get_config_wrapper("kmb_tool t0")
+        cfg1 = self.harness.get_config_wrapper("kmb_tool t1")
+        s0 = KambiumSwitchSensor(self.harness.printer, cfg0, "gpio_r_t0")
+        s1 = KambiumSwitchSensor(self.harness.printer, cfg1, "gpio_r_t1")
+        self.tool0.tool_present_sensor = s0
+        self.tool1.tool_present_sensor = s1
+
+        # Persisted state thought t0 was selected, but t1 is physically attached
+        self.tc.selected_tool = self.tool0
+        s0.state = False
+        s1.state = True
+        self.tc.state = self.tc.StateType.CONFIGURED
+        self.tool0.state = self.tool0.StateType.CONFIGURED
+        self.tool1.state = self.tool1.StateType.CONFIGURED
+
+        safety.schedule_reboot_check(delay=0.1)
+        self.harness.printer.reactor.advance_time(0.2)
+
+        self.assertEqual(self.tc.selected_tool, self.tool1)
+        self.assertEqual(self.tc.state, self.tc.StateType.ERROR)
+        self.assertEqual(self.tool1.state, self.tool1.StateType.ERROR)
+
 
 if __name__ == "__main__":
     unittest.main()

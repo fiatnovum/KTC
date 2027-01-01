@@ -181,7 +181,6 @@ class KambiumSafety:
         transition_states = (
             st.NOT_CONFIGURED,
             st.CONFIGURING,
-            st.CONFIGURED,
             st.UNINITIALIZED,
             st.INITIALIZING,
             st.CHANGING,
@@ -365,12 +364,16 @@ class KambiumSafety:
                 self.toolchanger.selected_tool = self.toolchanger.TOOL_NONE
                 self._set_kambium_active_tool(self.toolchanger.TOOL_NONE)
 
-                if self.toolchanger.state != self.toolchanger.StateType.ERROR:
+                if self.toolchanger.state not in (
+                    self.toolchanger.StateType.ERROR,
+                    self.toolchanger.StateType.CONFIGURED,
+                ):
                     self.toolchanger.state = self.toolchanger.StateType.READY
                 if tool_obj and tool_obj not in self.toolchanger.INVALID_TOOLS:
                     if tool_obj.state not in (
                         self.toolchanger.StateType.ERROR,
                         self.toolchanger.StateType.DROPPED,
+                        self.toolchanger.StateType.CONFIGURED,
                     ):
                         tool_obj.state = self.toolchanger.StateType.READY
 
@@ -669,6 +672,12 @@ class KambiumSafety:
             if detected_tool:
                 tool = detected_tool
                 self.toolchanger.selected_tool = tool
+        elif is_present is False:
+            detected_tool = self.get_physically_attached_tool()
+            if detected_tool is not None and detected_tool != tool:
+                tool = detected_tool
+                is_present = True
+                self.toolchanger.selected_tool = tool
 
         return tool, is_present
 
@@ -740,6 +749,8 @@ class KambiumSafety:
                     and self.toolchanger._kambium
                 ):
                     self.toolchanger._kambium.active_tool = tool
+            if self.toolchanger._kambium is not None:
+                self.toolchanger._kambium.sync_tool_offset()
 
             self._schedule_reboot_action(msg, "_on_reboot_tool_attached_gcode", tool, delay)
         elif is_present is False and tool not in self.toolchanger.INVALID_TOOLS and tool is not None:
