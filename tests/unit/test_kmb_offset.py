@@ -288,6 +288,57 @@ class TestKambiumOffsetTransform(KambiumTestCase):
         self.assertEqual(kambium.global_offset, [0.0, 0.0, 0.12])
         self.assertEqual(kambium.offset_transform.active_offset, [0.0, 0.0, 0.12])
 
+    def test_debug_offsets_command_reports_all_and_filtered(self) -> None:
+        """KMB_DEBUG_OFFSETS reports global, applied, group, toolchanger, and tool offsets."""
+        kambium, gmove, prev_transform, head_tc, t0, t1, bed_tc, plate_pei = self._build_with_offset(
+            with_bed=True
+        )
+        t0.set_offset([1.25, -0.5, 0.3])
+        plate_pei.set_offset([0.0, 0.0, -0.1])
+        t0.select(final_selected=True)
+        plate_pei.select(final_selected=True)
+
+        self.harness.printer.gcode.responses.clear()
+        self.harness.run_gcode("KMB_DEBUG_OFFSETS")
+        output = "\n".join(self.harness.printer.gcode.responses)
+        self.assertIn("Kambium OFFSET STATUS", output)
+        self.assertIn("X=1.250000 Y=-0.500000 Z=0.200000", output)
+        self.assertIn("INSTALLED", output)
+        self.assertIn("Active Offset Groups:", output)
+        self.assertIn("head_tc", output)
+        self.assertIn("bed_tc", output)
+        self.assertIn("t0 (T0", output)
+        self.assertIn("t1 (T1", output)
+
+        # Filtered by TOOLCHANGER
+        self.harness.printer.gcode.responses.clear()
+        self.harness.run_gcode("KMB_DEBUG_OFFSETS TOOLCHANGER=head_tc")
+        tc_output = "\n".join(self.harness.printer.gcode.responses)
+        self.assertIn("head_tc", tc_output)
+        self.assertNotIn("bed_tc", tc_output)
+
+        # Filtered by TOOL
+        self.harness.printer.gcode.responses.clear()
+        self.harness.run_gcode("KMB_DEBUG_OFFSETS TOOL=t0")
+        tool_output = "\n".join(self.harness.printer.gcode.responses)
+        self.assertIn("Tool t0 (T0, tc=head_tc):", tool_output)
+        self.assertIn("local:     X=1.250000 Y=-0.500000 Z=0.300000", tool_output)
+        self.assertNotIn("t1 (T1", tool_output)
+
+    def test_debug_offsets_available_when_apply_tool_offset_disabled(self) -> None:
+        """KMB_DEBUG_OFFSETS is registered even when apply_tool_offset is False."""
+        kambium, gmove, prev_transform, head_tc, t0, t1, bed_tc, plate_pei = self._build_with_offset(
+            apply_tool_offset=False
+        )
+        t0.set_offset([0.5, -0.25, 0.1])
+        t0.select(final_selected=True)
+
+        self.harness.printer.gcode.responses.clear()
+        self.harness.run_gcode("KMB_DEBUG_OFFSETS")
+        output = "\n".join(self.harness.printer.gcode.responses)
+        self.assertIn("DISABLED (apply_tool_offset: False)", output)
+        self.assertIn("X=0.500000 Y=-0.250000 Z=0.100000", output)
+
 
 if __name__ == "__main__":
     unittest.main()

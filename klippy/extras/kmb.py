@@ -176,8 +176,7 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
             desc = getattr(self, "cmd_" + cmd + "_help", None)
             self.gcode.register_command(cmd, func, desc=desc)
         kmb_safety.register_commands(self)
-        if self.uses_internal_tool_offset():
-            kmb_offset.register_commands(self)
+        kmb_offset.register_commands(self)
 
     def _handle_ready(self):
         """This method is called when the printer is ready to print."""

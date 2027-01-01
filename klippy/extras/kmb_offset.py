@@ -219,10 +219,134 @@ def _resolve_scope_offset(
         return None, False
 
 
+def _format_xyz(values: typing.Sequence[float]) -> str:
+    return f"X={float(values[0]):.6f} Y={float(values[1]):.6f} Z={float(values[2]):.6f}"
+
+
+def format_offsets_status(
+    kambium: "kmb.Kambium",
+    toolchanger=None,
+    tool=None,
+) -> str:
+    """Format a human-readable offset status report for KMB_DEBUG_OFFSETS."""
+    transform = kambium.offset_transform
+    with transform.with_pending_selection():
+        global_offset = kambium.global_offset
+        groups = kambium.get_active_offset_groups()
+        uses_internal = kambium.uses_internal_tool_offset()
+        if transform.installed:
+            transform_status = f"INSTALLED ({_format_xyz(transform.active_offset)})"
+        elif uses_internal:
+            transform_status = f"ENABLED (not installed, {_format_xyz(transform.active_offset)})"
+        else:
+            transform_status = "DISABLED (apply_tool_offset: False)"
+
+        lines = [
+            "// --- Kambium OFFSET STATUS ---",
+            f"// Global Offset: {_format_xyz(global_offset)}",
+            f"// Applied Transform: {transform_status}",
+        ]
+
+        if toolchanger is None and tool is None:
+            if groups:
+                lines.append("// Active Offset Groups:")
+                for group_name, info in groups.items():
+                    lines.append(
+                        f"//   {group_name}: {_format_xyz(info['offset'])} "
+                        f"(tc={info['toolchanger']}, active_tool={info['active_tool']}, "
+                        f"axes={info['offset_axes']})"
+                    )
+            else:
+                lines.append("// Active Offset Groups: None")
+
+        if tool is not None:
+            tc_name = tool.toolchanger.name if getattr(tool, "toolchanger", None) else "None"
+            lines.append(
+                f"// Tool {tool.name} (T{tool.number}, tc={tc_name}):"
+            )
+            lines.append(f"//   local:     {_format_xyz(tool.offset)}")
+            lines.append(f"//   effective: {_format_xyz(tool.effective_offset)}")
+            return "\n".join(lines)
+
+        if toolchanger is not None:
+            tcs = [toolchanger]
+        else:
+            tcs = list(kambium.all_toolchangers.values())
+
+        if tcs:
+            lines.append("// Toolchangers:")
+            for tc in tcs:
+                sel = getattr(tc, "selected_tool", None)
+                sel_name = (
+                    sel.name
+                    if sel is not None and sel not in tc.INVALID_TOOLS
+                    else "None"
+                )
+                parent_tool = getattr(tc, "parent_tool", None)
+                parent_info = f", parent_tool={parent_tool.name}" if parent_tool is not None else ""
+                lines.append(
+                    f"//   {tc.name} (group={tc.offset_group}, axes={tc.offset_axes}, "
+                    f"selected={sel_name}{parent_info}):"
+                )
+                lines.append(f"//     local:     {_format_xyz(tc.offset)}")
+                lines.append(f"//     effective: {_format_xyz(tc.effective_offset)}")
+        else:
+            lines.append("// Toolchangers: None")
+
+        tools = [
+            t
+            for t in kambium.all_tools.values()
+            if t not in kambium.INVALID_TOOLS
+            and (toolchanger is None or getattr(t, "toolchanger", None) is toolchanger)
+        ]
+        if tools:
+            lines.append("// Tools:")
+            for t in tools:
+                tc_name = t.toolchanger.name if getattr(t, "toolchanger", None) else "None"
+                lines.append(
+                    f"//   {t.name} (T{t.number}, tc={tc_name}): "
+                    f"local=[{_format_xyz(t.offset)}] "
+                    f"effective=[{_format_xyz(t.effective_offset)}]"
+                )
+        else:
+            lines.append("// Tools: None")
+
+        return "\n".join(lines)
+
+
 def register_commands(kambium: "kmb.Kambium"):
-    """Register KMB_DISABLE_OFFSET and KMB_TOOL_OFFSET_APPLY G-code commands."""
+    """Register KMB_DEBUG_OFFSETS and (when enabled) KMB_DISABLE_OFFSET / KMB_TOOL_OFFSET_APPLY."""
     gcode = kambium.gcode
     printer = kambium.printer
+
+    cmd_debug_help = (
+        "[TOOLCHANGER=<name>] [TOOL=<name> | T=<index>]\n"
+        "Report computed global, applied transform, offset group, toolchanger, and tool offsets."
+    )
+
+    def cmd_KMB_DEBUG_OFFSETS(gcmd: "gcode.GCodeCommand"):
+        try:
+            tc_name = gcmd.get("TOOLCHANGER", None)
+            tc = None
+            if tc_name is not None:
+                tc = kambium.get_toolchanger_by_name(tc_name)
+                if tc is None:
+                    raise gcmd.error(f"Toolchanger {tc_name} not found")
+            tool = kambium.get_tool_from_gcmd(
+                gcmd, allow_invalid_active_tool=False, explicit=True
+            )
+            gcmd.respond_info(
+                format_offsets_status(kambium, toolchanger=tc, tool=tool)
+            )
+        except Exception as e:
+            raise printer.command_error(
+                f"Error querying offsets with command {gcmd.get_commandline()}: {str(e)}"
+            ) from e
+
+    gcode.register_command("KMB_DEBUG_OFFSETS", cmd_KMB_DEBUG_OFFSETS, desc=cmd_debug_help)
+
+    if not kambium.uses_internal_tool_offset():
+        return
 
     cmd_disable_help = (
         "[AXIS=ALL|XYZ] [TOOL=<name>|T=<index>] "

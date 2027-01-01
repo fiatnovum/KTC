@@ -79,4 +79,5 @@
   | ------- | ----------- |
   | `KMB_DEBUG_HEATERS` | Reports current status of heaters. |
   | `KMB_DEBUG_TOOLS` | Reports current status of tools. |
+  | `KMB_DEBUG_OFFSETS [TOOLCHANGER=<name>] [TOOL=<name> \| T=<index>]` | Reports global, applied transform, active offset group, toolchanger, and tool offsets. |
   <br>
