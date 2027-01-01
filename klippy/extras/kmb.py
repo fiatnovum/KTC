@@ -1269,6 +1269,10 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
 
         if tool is None:
             tool = self.get_tool_from_gcmd(gcmd)
+        if tool in self.INVALID_TOOLS:
+            raise gcmd.error(
+                f"Cannot save offset for invalid tool '{getattr(tool, 'name', tool)}'."
+            )
         base_offset = tool.offset if tool.offset is not None else [0.0, 0.0, 0.0]
         tool.set_offset(self.offset_from_gcmd(gcmd, base_offset))
         self.sync_probe_offsets()

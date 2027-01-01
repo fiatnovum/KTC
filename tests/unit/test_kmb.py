@@ -129,6 +129,11 @@ class TestKambium(KambiumTestCase):
         self.harness.run_gcode("KMB_TOOL_OFFSET_SAVE TOOL=0 X_ADJUST=-2.0")
         self.assertEqual(self.tool0.offset, [8.0, 20.0, 0.5])
 
+    def test_tool_offset_save_rejects_invalid_tool(self) -> None:
+        """Verify KMB_TOOL_OFFSET_SAVE raises a clean G-code error for TOOL=tool_none."""
+        with self.assertRaisesRegex(Exception, "Cannot save offset for invalid tool"):
+            self.harness.run_gcode("KMB_TOOL_OFFSET_SAVE TOOL=tool_none X=1.0")
+
     def test_tool_set_temperature_command(self) -> None:
         """Verify setting active and standby temperatures via KMB_TOOL_SET_TEMPERATURE."""
         self.harness.run_gcode("KMB_TOOL_SET_TEMPERATURE TOOL=0 STDB_TMP=150 ACTV_TMP=215")
