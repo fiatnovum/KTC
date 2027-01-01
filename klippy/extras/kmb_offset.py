@@ -20,18 +20,13 @@ _AXIS_NAMES = ("X", "Y", "Z")
 
 
 def _parse_axis_flags(gcmd: "gcode.GCodeCommand") -> list[bool]:
-    """Parse optional X/Y/Z or AXIS= flags from gcmd. Defaults to all three axes."""
-    explicit_x = gcmd.get("X", None) is not None
-    explicit_y = gcmd.get("Y", None) is not None
-    explicit_z = gcmd.get("Z", None) is not None
+    """Parse optional AXIS= parameter (e.g. X, XY, XYZ, ALL) from gcmd. Defaults to all three axes."""
     axis_param = gcmd.get("AXIS", None)
     if axis_param is not None:
         axis_upper = str(axis_param).upper()
         if "ALL" in axis_upper:
             return [True, True, True]
         return [axis in axis_upper for axis in _AXIS_NAMES]
-    if explicit_x or explicit_y or explicit_z:
-        return [explicit_x, explicit_y, explicit_z]
     return [True, True, True]
 
 
@@ -183,7 +178,7 @@ def register_commands(kambium: "kmb.Kambium"):
     printer = kambium.printer
 
     cmd_disable_help = (
-        "[X=1] [Y=1] [Z=1] [AXIS=XYZ] [TOOL=<name>|T=<index>] "
+        "[AXIS=ALL|XYZ] [TOOL=<name>|T=<index>] "
         "[TOOLCHANGER=<name>] [GROUP=<name>]\n"
         "Disable Kambium's applied offset for the given axes (default XYZ) "
         "or subtract the specified scope's contribution."
@@ -205,6 +200,7 @@ def register_commands(kambium: "kmb.Kambium"):
                         new_offset[i] = 0.0
             transform.set_active_offset(new_offset)
             transform.mark_explicit_apply()
+            kambium.log.debug(f"Applied offset: {transform.active_offset}")
         except Exception as e:
             raise printer.command_error(
                 f"Error disabling offset with command {gcmd.get_commandline()}: {str(e)}"
@@ -212,7 +208,7 @@ def register_commands(kambium: "kmb.Kambium"):
 
     cmd_apply_help = (
         "[TOOL=<name>|T=<index>] [TOOLCHANGER=<name>] [GROUP=<name>|GLOBAL=1] "
-        "[X=1] [Y=1] [Z=1] [AXIS=XYZ]\n"
+        "[AXIS=ALL|XYZ]\n"
         "Apply the offset of the specified tool, toolchanger, offset_group, or "
         "computed global offset (default) on the given axes (default XYZ)."
     )
@@ -229,6 +225,7 @@ def register_commands(kambium: "kmb.Kambium"):
                     new_offset[i] = float(target[i])
             transform.set_active_offset(new_offset)
             transform.mark_explicit_apply()
+            kambium.log.debug(f"Applied offset: {transform.active_offset}")
         except Exception as e:
             raise printer.command_error(
                 f"Error applying offset with command {gcmd.get_commandline()}: {str(e)}"

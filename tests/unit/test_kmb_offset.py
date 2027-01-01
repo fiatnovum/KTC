@@ -179,7 +179,7 @@ class TestKambiumOffsetTransform(KambiumTestCase):
         self.assertEqual(kambium.offset_transform.active_offset, [1.0, -0.5, -0.13])
 
         # Disable only XY
-        self.harness.run_gcode("KMB_DISABLE_OFFSET X=1 Y=1")
+        self.harness.run_gcode("KMB_DISABLE_OFFSET AXIS=XY")
         self.assertEqual(kambium.offset_transform.active_offset, [0.0, 0.0, -0.13])
 
         # Re-apply global on all axes
@@ -187,11 +187,11 @@ class TestKambiumOffsetTransform(KambiumTestCase):
         self.assertEqual(kambium.offset_transform.active_offset, [1.0, -0.5, -0.13])
 
         # Disable only the bed group's Z contribution
-        self.harness.run_gcode("KMB_DISABLE_OFFSET GROUP=bed Z=1")
+        self.harness.run_gcode("KMB_DISABLE_OFFSET GROUP=bed AXIS=Z")
         self.assertEqual(kambium.offset_transform.active_offset, [1.0, -0.5, -0.25])
 
         # Apply only bed group Z
-        self.harness.run_gcode("KMB_TOOL_OFFSET_APPLY GROUP=bed Z=1")
+        self.harness.run_gcode("KMB_TOOL_OFFSET_APPLY GROUP=bed AXIS=Z")
         self.assertEqual(kambium.offset_transform.active_offset, [1.0, -0.5, 0.12])
 
         # Apply specific toolchanger
@@ -217,7 +217,7 @@ class TestKambiumOffsetTransform(KambiumTestCase):
     def test_explicit_macro_apply_is_preserved_after_select(self) -> None:
         """If tool_select_gcode calls KMB_DISABLE_OFFSET/APPLY, select() keeps that explicit frame."""
         kambium, gmove, prev_transform, head_tc, t0, t1, _, _ = self._build_with_offset(
-            select_gcode="KMB_DISABLE_OFFSET Z=1",
+            select_gcode="KMB_DISABLE_OFFSET AXIS=Z",
         )
         t0.set_offset([1.0, 2.0, 0.5])
         kambium.offset_transform.set_active_offset([9.0, 8.0, 7.0])

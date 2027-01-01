@@ -217,17 +217,12 @@ class KambiumToolsCalibrate(KambiumBaseClass, KambiumConstantsClass):
     def _parse_axes(
         self, gcmd: "gcode.GCodeCommand", default_all: bool = True
     ) -> tuple[bool, bool, bool]:
-        probe_x = gcmd.get("X", None) is not None
-        probe_y = gcmd.get("Y", None) is not None
-        probe_z = gcmd.get("Z", None) is not None
         axis_param = gcmd.get("AXIS", None)
         if axis_param is not None:
             axis_param = axis_param.upper()
             if "ALL" in axis_param:
                 return True, True, True
             return "X" in axis_param, "Y" in axis_param, "Z" in axis_param
-        if probe_x or probe_y or probe_z:
-            return probe_x, probe_y, probe_z
         if default_all:
             return True, True, True
         return False, False, False
@@ -356,7 +351,7 @@ class KambiumToolsCalibrate(KambiumBaseClass, KambiumConstantsClass):
 
     cmd_KMB_TOOL_LOCATE_SENSOR_help = (
         "Locate the tool calibration sensor, use with tool 0 or reference tool."
-        + "\n [AXIS=ALL|X|Y|Z] or [X=1] [Y=1] [Z=1]"
+        + "\n [AXIS=ALL|XYZ]"
     )
 
     def cmd_KMB_TOOL_LOCATE_SENSOR(self, gcmd: "gcode.GCodeCommand"):
@@ -388,7 +383,7 @@ class KambiumToolsCalibrate(KambiumBaseClass, KambiumConstantsClass):
 
     cmd_KMB_TOOL_CALIBRATE_OFFSET_help = (
         "Calibrate current tool offset relative to reference sensor location."
-        + "\n [AXIS=ALL|X|Y|Z] or [X=1] [Y=1] [Z=1] [TOOL: Tool name] [T: Tool number] [SAVE=0|1] [APPLY=0|1]"
+        + "\n [AXIS=ALL|XYZ] [TOOL: Tool name] [T: Tool number] [SAVE=0|1] [APPLY=0|1]"
     )
 
     def cmd_KMB_TOOL_CALIBRATE_OFFSET(self, gcmd: "gcode.GCodeCommand"):

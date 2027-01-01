@@ -16,8 +16,8 @@
   | Command | Description | 
   | ------- | ----------- |
   | `KMB_TOOL_OFFSET_SAVE [TOOL=<name> \| T=<index> \| TOOLCHANGER=<name>] [ [[X=<pos>] [Y=<pos>] [Z=<pos>]] \| [[X_ADJUST=<adjust>] [Y_ADJUST=<adjust>] [Z_ADJUST=<adjust>]] ] [APPLY=<0\|1>]` | Save the local positional offset of an individual tool or toolchanger (such as a platform base offset) to persistent storage. Reports the current local offset if no offset parameter is provided. Pass `APPLY=1` to immediately apply the saved offset to the internal `move_transform`. (`KMB_GLOBAL_OFFSET_SAVE` has been removed; `kmb.global_offset` is now a computed read-only property.) |
-  | `KMB_DISABLE_OFFSET [X=1] [Y=1] [Z=1] [AXIS=XYZ] [TOOL=<name> \| T=<index>] [TOOLCHANGER=<name>] [GROUP=<name>]` | *(Requires `apply_tool_offset: True`)* Disable Kambium's applied `move_transform` offset on the given axes (default `XYZ`), or subtract the specified scope's contribution. |
-  | `KMB_TOOL_OFFSET_APPLY [TOOL=<name> \| T=<index>] [TOOLCHANGER=<name>] [GROUP=<name> \| GLOBAL=1] [X=1] [Y=1] [Z=1] [AXIS=XYZ]` | *(Requires `apply_tool_offset: True`)* Apply the offset of a tool, toolchanger, `offset_group`, or computed `global` offset (default) to the internal `move_transform` on the given axes (default `XYZ`). |
+  | `KMB_DISABLE_OFFSET [AXIS=ALL\|XYZ] [TOOL=<name> \| T=<index>] [TOOLCHANGER=<name>] [GROUP=<name>]` | *(Requires `apply_tool_offset: True`)* Disable Kambium's applied `move_transform` offset on the given axes (default `XYZ`), or subtract the specified scope's contribution. |
+  | `KMB_TOOL_OFFSET_APPLY [TOOL=<name> \| T=<index>] [TOOLCHANGER=<name>] [GROUP=<name> \| GLOBAL=1] [AXIS=ALL\|XYZ]` | *(Requires `apply_tool_offset: True`)* Apply the offset of a tool, toolchanger, `offset_group`, or computed `global` offset (default) to the internal `move_transform` on the given axes (default `XYZ`). |
   <br>
 
   ## ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) Tool Offset Calibration Commands (`kmb_tools_calibrate`)
@@ -27,8 +27,8 @@
 
   | Command | Description |
   | ------- | ----------- |
-  | `KMB_TOOL_LOCATE_SENSOR [AXIS=ALL\|X\|Y\|Z] [X=1] [Y=1] [Z=1] [PROBE_SPEED=<speed>] [SAMPLES=<count>] [SAMPLE_RETRACT_DIST=<dist>] [SAMPLES_TOLERANCE=<tol>] [SAMPLES_TOLERANCE_RETRIES=<retries>] [SAMPLES_RESULT=<median\|average>] [LIFT_SPEED=<speed>]` | Locate reference pin coordinate using reference tool (T0). Supports specifying individual axes or omitting to probe all. |
-  | `KMB_TOOL_CALIBRATE_OFFSET [AXIS=ALL\|X\|Y\|Z] [X=1] [Y=1] [Z=1] [SAVE=0\|1] [APPLY=0\|1] [PROBE_SPEED=<speed>] [SAMPLES=<count>] [SAMPLE_RETRACT_DIST=<dist>] [SAMPLES_TOLERANCE=<tol>] [SAMPLES_TOLERANCE_RETRIES=<retries>] [SAMPLES_RESULT=<median\|average>] [LIFT_SPEED=<speed>]` | Calibrate tool offset relative to reference sensor location for specified axes (or all axes if unspecified). Pass `SAVE=1` to persist offset in one step, and `APPLY=1` to immediately apply it to the internal `move_transform`. |
+  | `KMB_TOOL_LOCATE_SENSOR [AXIS=ALL\|XYZ] [PROBE_SPEED=<speed>] [SAMPLES=<count>] [SAMPLE_RETRACT_DIST=<dist>] [SAMPLES_TOLERANCE=<tol>] [SAMPLES_TOLERANCE_RETRIES=<retries>] [SAMPLES_RESULT=<median\|average>] [LIFT_SPEED=<speed>]` | Locate reference pin coordinate using reference tool (T0). Supports specifying individual axes or omitting to probe all. |
+  | `KMB_TOOL_CALIBRATE_OFFSET [AXIS=ALL\|XYZ] [SAVE=0\|1] [APPLY=0\|1] [PROBE_SPEED=<speed>] [SAMPLES=<count>] [SAMPLE_RETRACT_DIST=<dist>] [SAMPLES_TOLERANCE=<tol>] [SAMPLES_TOLERANCE_RETRIES=<retries>] [SAMPLES_RESULT=<median\|average>] [LIFT_SPEED=<speed>]` | Calibrate tool offset relative to reference sensor location for specified axes (or all axes if unspecified). Pass `SAVE=1` to persist offset in one step, and `APPLY=1` to immediately apply it to the internal `move_transform`. |
   | `KMB_TOOL_CALIBRATE_QUERY` | Query current trigger state of the calibration probe. |
 
   <br>
