@@ -107,7 +107,7 @@ class TestKambiumSafety(KambiumTestCase):
         self.assertEqual(self.tc.state, self.tc.StateType.READY)
 
         # Query safety status
-        self.harness.run_gcode("KMB_SAFETY_QUERY")
+        self.harness.run_gcode("KMB_DEBUG_SAFETY")
         self.assertTrue(any("Kambium SAFETY STATUS" in msg for msg in self.harness.printer.gcode.responses))
 
     def test_sensor_event_delay_filters_transient_vibration(self) -> None:

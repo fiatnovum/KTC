@@ -42,7 +42,7 @@ This is a hard fork of [KTC V2](https://github.com/TypQxQ/KTC/) to fix general u
 ## Fork Bug Fixes & Features:
 
 - Added optional tool presence and dock sensors with configurable button debounce and safety callbacks (`on_tool_drop_gcode`, `on_tool_mount_gcode`, `on_tool_dismount_gcode`, `on_reboot_tool_attached_gcode`, `on_tool_change_error_gcode`, `on_set_active_tool_gcode`)
-- Added safety management commands (`KMB_SAFETY_UNLOCK`, `KMB_SAFETY_ENABLE`, `KMB_SAFETY_DISABLE`, `KMB_SAFETY_QUERY`) and toolchanger status fields (`safety_enabled`, `tool_present`)
+- Added safety management commands (`KMB_SAFETY_UNLOCK`, `KMB_SAFETY_ENABLE`, `KMB_SAFETY_DISABLE`, `KMB_DEBUG_SAFETY`) and toolchanger status fields (`safety_enabled`, `tool_present`)
 - Integrated `kmb_tools_calibrate` for automated multi-tool X/Y/Z offset calibration (based on viesturz tools_calibrate) with optional single-axis probing, repeatability stats, and direct persistence to Kambium storage
 - Added Kalico `klippy/plugins/` install support, stale symlink cleanup, and non-interactive (`-y`) Moonraker update support without overwriting external config files
 - Added configurable save variables filename in `kmb_persisting.py`

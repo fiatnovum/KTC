@@ -137,7 +137,7 @@ class KambiumToolsCalibrate(KambiumBaseClass, KambiumConstantsClass):
         handlers = [
             "KMB_TOOL_LOCATE_SENSOR",
             "KMB_TOOL_CALIBRATE_OFFSET",
-            "KMB_TOOL_CALIBRATE_QUERY",
+            "KMB_DEBUG_TOOL_CALIBRATE",
         ]
         for cmd in handlers:
             func = getattr(self, "cmd_" + cmd)
@@ -514,11 +514,11 @@ class KambiumToolsCalibrate(KambiumBaseClass, KambiumConstantsClass):
         if target_tool is not None:
             self.last_calibrated_tool = target_tool.name
 
-    cmd_KMB_TOOL_CALIBRATE_QUERY_help = (
+    cmd_KMB_DEBUG_TOOL_CALIBRATE_help = (
         "Return the state of calibration probe"
     )
 
-    def cmd_KMB_TOOL_CALIBRATE_QUERY(self, gcmd: "gcode.GCodeCommand"):
+    def cmd_KMB_DEBUG_TOOL_CALIBRATE(self, gcmd: "gcode.GCodeCommand"):
         toolhead = self.printer.lookup_object("toolhead")
         print_time = toolhead.get_last_move_time()
         endstop_states = [

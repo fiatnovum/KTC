@@ -947,7 +947,7 @@ class KambiumSafety:
             self.printer.lookup_object("gcode").respond_info(msg)
 
     def format_status(self, tool: typing.Optional["kmb_tool.KambiumTool"] = None) -> str:
-        """Formats a human-readable safety status report for KMB_SAFETY_QUERY."""
+        """Formats a human-readable safety status report for KMB_DEBUG_SAFETY."""
         tc = self.toolchanger
         is_present = self.query_tool_present(tool)
         if self.carriage_sensor:
@@ -1089,12 +1089,12 @@ def register_commands(kambium: "kmb.Kambium"):
                 f"Error disabling safety with command {gcmd.get_commandline()}: {str(e)}"
             ) from e
 
-    cmd_query_help = (
+    cmd_debug_safety_help = (
         "[TOOLCHANGER=<name>] [TOOL=<name> | T=<index>]\n"
         + "Query extended tool safety status and switch trigger states."
     )
 
-    def cmd_KMB_SAFETY_QUERY(gcmd):
+    def cmd_KMB_DEBUG_SAFETY(gcmd):
         try:
             tc = _resolve_target_toolchanger(kambium, gcmd)
             tool = kambium.get_tool_from_gcmd(gcmd, allow_invalid_active_tool=True, explicit=True)
@@ -1121,7 +1121,7 @@ def register_commands(kambium: "kmb.Kambium"):
         ("KMB_SAFETY_UNLOCK", cmd_KMB_SAFETY_UNLOCK, cmd_unlock_help),
         ("KMB_SAFETY_ENABLE", cmd_KMB_SAFETY_ENABLE, cmd_enable_help),
         ("KMB_SAFETY_DISABLE", cmd_KMB_SAFETY_DISABLE, cmd_disable_help),
-        ("KMB_SAFETY_QUERY", cmd_KMB_SAFETY_QUERY, cmd_query_help),
+        ("KMB_DEBUG_SAFETY", cmd_KMB_DEBUG_SAFETY, cmd_debug_safety_help),
     ]
     for cmd, func, desc in handlers:
         gcode.register_command(cmd, func, desc=desc)

@@ -29,7 +29,6 @@
   | ------- | ----------- |
   | `KMB_TOOL_LOCATE_SENSOR [AXIS=ALL\|XYZ] [PROBE_SPEED=<speed>] [SAMPLES=<count>] [SAMPLE_RETRACT_DIST=<dist>] [SAMPLES_TOLERANCE=<tol>] [SAMPLES_TOLERANCE_RETRIES=<retries>] [SAMPLES_RESULT=<median\|average>] [LIFT_SPEED=<speed>]` | Locate reference pin coordinate using reference tool (T0). Supports specifying individual axes or omitting to probe all. |
   | `KMB_TOOL_CALIBRATE_OFFSET [AXIS=ALL\|XYZ] [SAVE=0\|1] [APPLY=0\|1] [PROBE_SPEED=<speed>] [SAMPLES=<count>] [SAMPLE_RETRACT_DIST=<dist>] [SAMPLES_TOLERANCE=<tol>] [SAMPLES_TOLERANCE_RETRIES=<retries>] [SAMPLES_RESULT=<median\|average>] [LIFT_SPEED=<speed>]` | Calibrate tool offset relative to reference sensor location for specified axes (or all axes if unspecified). Pass `SAVE=1` to persist offset in one step, and `APPLY=1` to immediately apply it to the internal `move_transform`. |
-  | `KMB_TOOL_CALIBRATE_QUERY` | Query current trigger state of the calibration probe. |
 
   <br>
 
@@ -57,7 +56,6 @@
   | `KMB_SAFETY_UNLOCK [TOOLCHANGER=<name>]` | Unlock safety lockout (clears `ERROR` state). Evaluates sensors or prior state: if a tool is sensed attached, sets state to `ENGAGED` with the attached tool so subsequent tool changes run normal deselect routines; if sensed empty (or no sensor), sets state to `READY` with `TOOL_NONE`. |
   | `KMB_SAFETY_ENABLE [TOOLCHANGER=<name>]` | Enable active drop monitoring for the specified or all toolchangers. |
   | `KMB_SAFETY_DISABLE [TOOLCHANGER=<name>]` | Disable active drop monitoring for the specified or all toolchangers. |
-  | `KMB_SAFETY_QUERY [TOOLCHANGER=<name>] [TOOL=<name> \| T=<index>]` | Report current safety monitoring status and switch trigger states (carriage, toolhead, and dock sensors). |
   <br>
 
   ## ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) Status, Logging and Persisted state
@@ -80,4 +78,6 @@
   | `KMB_DEBUG_HEATERS` | Reports current status of heaters. |
   | `KMB_DEBUG_TOOLS` | Reports current status of tools. |
   | `KMB_DEBUG_OFFSETS [TOOLCHANGER=<name>] [TOOL=<name> \| T=<index>]` | Reports global, applied transform, active offset group, toolchanger, and tool offsets. |
+  | `KMB_DEBUG_SAFETY [TOOLCHANGER=<name>] [TOOL=<name> \| T=<index>]` | Report current safety monitoring status and switch trigger states (carriage, toolhead, and dock sensors). |
+  | `KMB_DEBUG_TOOL_CALIBRATE` | Query current trigger state of the calibration probe. |
   <br>
