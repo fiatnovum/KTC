@@ -324,12 +324,13 @@ class KambiumToolchanger(KambiumBaseChangerClass, KambiumConstantsClass):
     @property
     def effective_offset(self) -> list[float]:
         """Bottom-up effective offset: (tc.offset + selected_tool.effective_offset)
-        masked to this toolchanger's offset_axes. Returns [0, 0, 0] if no tool is selected."""
-        if self.selected_tool in self.INVALID_TOOLS:
-            return [0.0, 0.0, 0.0]
+        masked to this toolchanger's offset_axes. Returns masked tc.offset if no tool is selected."""
         local = self.offset if self.offset is not None else [0.0, 0.0, 0.0]
-        child = self.selected_tool.effective_offset
-        raw = [float(local[i]) + float(child[i]) for i in range(3)]
+        if self.selected_tool in self.INVALID_TOOLS:
+            raw = [float(local[i]) for i in range(3)]
+        else:
+            child = self.selected_tool.effective_offset
+            raw = [float(local[i]) + float(child[i]) for i in range(3)]
         axes_upper = (self.offset_axes or "XYZ").upper()
         axis_names = ("X", "Y", "Z")
         return [

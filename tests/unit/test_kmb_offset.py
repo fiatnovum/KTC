@@ -225,6 +225,32 @@ class TestKambiumOffsetTransform(KambiumTestCase):
         # Only Z was disabled by the macro; XY remained untouched because explicit_apply was True
         self.assertEqual(kambium.offset_transform.active_offset, [9.0, 8.0, 0.0])
 
+    def test_unmounted_toolchanger_effective_offset_and_save_apply_flag(self) -> None:
+        """tc.effective_offset returns masked tc.offset when nothing is mounted; APPLY=1 applies saved offset."""
+        kambium, gmove, prev_transform, head_tc, t0, t1, bed_tc, plate_pei = self._build_with_offset(
+            with_bed=True,
+        )
+        # Nothing mounted on bed_tc (offset_axes: Z) -> effective_offset returns masked tc.offset
+        self.harness.run_gcode("KMB_TOOL_OFFSET_SAVE TOOLCHANGER=bed_tc X=5.0 Y=3.0 Z=0.25")
+        self.assertEqual(bed_tc.effective_offset, [0.0, 0.0, 0.25])
+        # Without APPLY=1, active_offset is unchanged
+        self.assertEqual(kambium.offset_transform.active_offset, [0.0, 0.0, 0.0])
+
+        # KMB_TOOL_OFFSET_APPLY TOOLCHANGER=<tc> applies masked tc.offset even with no tool mounted
+        self.harness.run_gcode("KMB_TOOL_OFFSET_APPLY TOOLCHANGER=bed_tc")
+        self.assertEqual(kambium.offset_transform.active_offset, [0.0, 0.0, 0.25])
+
+        # KMB_TOOL_OFFSET_SAVE with APPLY=1 updates and applies immediately
+        self.harness.run_gcode("KMB_TOOL_OFFSET_SAVE TOOLCHANGER=head_tc X=1.5 Y=-2.0 Z=0.4 APPLY=1")
+        self.assertEqual(head_tc.effective_offset, [1.5, -2.0, 0.4])
+        self.assertEqual(kambium.offset_transform.active_offset, [1.5, -2.0, 0.4])
+
+        # When a tool is mounted, tool save with APPLY=1 syncs full global_offset
+        t0.select(final_selected=True)
+        self.harness.run_gcode("KMB_TOOL_OFFSET_SAVE TOOL=t0 X=0.5 Y=0.5 Z=0.1 APPLY=1")
+        self.assertEqual(kambium.global_offset, [2.0, -1.5, 0.5])
+        self.assertEqual(kambium.offset_transform.active_offset, [2.0, -1.5, 0.5])
+
 
 if __name__ == "__main__":
     unittest.main()
