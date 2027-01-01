@@ -142,7 +142,12 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
     def select(self, final_selected=False):
         try:
             self.log.always("Kambium Tool %s Selecting." % self.name)
-            at = self._kambium.active_tool
+            root_tc = self.get_root_toolchanger()
+            is_primary = self.toolchanger.is_primary_platform() if self.toolchanger else True
+            if is_primary:
+                at = self._kambium.active_tool
+            else:
+                at = root_tc.active_tool if root_tc is not None else self.TOOL_UNKNOWN
 
             # Check if homed
             self._kambium.confirm_ready_for_toolchange(self)
@@ -165,18 +170,21 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
                 if len(self.extruder.heaters) > 0:
                     self.set_heaters(heater_state=HeaterStateType.ACTIVE)
 
-                # Put all other active heaters in standby.
-                for heater in ( heater for heater in self._kambium.all_heaters.values()
-                                if heater.state == HeaterStateType.ACTIVE
-                                and heater.name not in self.extruder.heater_names()):
-                    heater.state = HeaterStateType.STANDBY
+                # Put all other active heaters in standby only on the primary platform
+                # or when selecting a tool that has heaters.
+                if is_primary or len(self.extruder.heaters) > 0:
+                    for heater in ( heater for heater in self._kambium.all_heaters.values()
+                                    if heater.state == HeaterStateType.ACTIVE
+                                    and heater.name not in self.extruder.heater_names()):
+                        heater.state = HeaterStateType.STANDBY
 
-                # If another tool is selected it needs to be deselected first.
-                if at is not self.TOOL_NONE:
+                # If another tool is selected on the same root platform, deselect it first.
+                # Tools on other root platforms are left untouched.
+                if at not in self.INVALID_TOOLS and at.get_root_toolchanger() == root_tc:
                     # If the new tool is on the same toolchanger as the current tool.
                     if self.toolchanger == at.toolchanger:
                         at.deselect()
-                    # If on different toolchanger:
+                    # If on different toolchanger within the same root platform:
                     else:
                         # First deselect all tools recursively.
                         # Only if force_deselect_when_parent_deselects is True for the tool.
@@ -203,14 +211,23 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
             # Log the time it takes for tool mount.
             self.log.track_tool_selecting_start(self)
 
-            # Run the gcode for pickup.
+            # Run the gcode for pickup inside a scoped offset frame so errors restore cleanly.
             if self.toolchanger and getattr(self.toolchanger, "safety", None):
                 self.toolchanger.safety.begin_toolchange()
+            explicit_offset_applied = False
             try:
                 self.state = self.StateType.SELECTING
                 if self._kambium.propagate_state and self.toolchanger:
                     self.toolchanger.state = self.toolchanger.StateType.CHANGING
-                self.run_gcode_template("_tool_select_gcode")
+                if self._kambium.offset_transform.installed and self.apply_tool_offset:
+                    with self._kambium.offset_transform.scoped_frame() as frame:
+                        self.run_gcode_template("_tool_select_gcode")
+                        explicit_offset_applied = bool(frame.get("explicit_apply", False))
+                        if explicit_offset_applied:
+                            final_offset = self._kambium.offset_transform.active_offset
+                            frame["offset"] = final_offset
+                else:
+                    self.run_gcode_template("_tool_select_gcode")
                 # Check that the gcode has changed the state.
             except Exception as e:
                 raise self.printer.command_error("Failed to run tool_select_gcode: " + str(e)) from e
@@ -243,9 +260,20 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
                 # Restore fan if has a fan.
                 self._kambium.tool_fan_speed_set(self, self._kambium.saved_fan_speed)
 
-                self._kambium.active_tool = self
+                if root_tc is not None:
+                    root_tc.active_tool = self
+                if is_primary:
+                    self._kambium.active_tool = self
                 self.log.track_tool_selected_start(self)
                 self.state = self.StateType.ACTIVE
+
+            # Apply default offset frame if the macro did not explicitly override it.
+            if (
+                self._kambium.offset_transform.installed
+                and self.apply_tool_offset
+                and not explicit_offset_applied
+            ):
+                self._kambium.sync_tool_offset()
 
         except Exception as e:
             self.log.always("Kambium Tool %s failed to select: %s" % (self.name, str(e)))
@@ -290,8 +318,16 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
                 for t in reversed(tools_to_select):
                     t.select()
 
+            explicit_offset_applied = False
             try:
-                self.run_gcode_template("_tool_deselect_gcode")
+                if self._kambium.offset_transform.installed and self.apply_tool_offset:
+                    with self._kambium.offset_transform.scoped_frame() as frame:
+                        self.run_gcode_template("_tool_deselect_gcode")
+                        explicit_offset_applied = bool(frame.get("explicit_apply", False))
+                        if explicit_offset_applied:
+                            frame["offset"] = self._kambium.offset_transform.active_offset
+                else:
+                    self.run_gcode_template("_tool_deselect_gcode")
             except Exception as e:
                 raise self.printer.command_error("Failed to run tool_deselect_gcode: " + str(e)) from e
             # Check that the gcode did not set ERROR; auto-complete when propagate_state is True.
@@ -310,7 +346,12 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
                         + "indicate it is deselected successfully. Or ERROR if it failed.")
                     )
 
-            self._kambium.active_tool = self.TOOL_NONE  # Dropoff successfull
+            root_tc = self.get_root_toolchanger()
+            is_primary = self.toolchanger.is_primary_platform() if self.toolchanger else True
+            if is_primary:
+                self._kambium.active_tool = self.TOOL_NONE  # Dropoff successfull
+            if root_tc is not None and root_tc.active_tool == self:
+                root_tc.active_tool = self.TOOL_NONE
             if self.toolchanger:
                 self.toolchanger.selected_tool = self.toolchanger.TOOL_NONE
             self.log.track_tool_deselecting_end(
@@ -323,6 +364,13 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
 
             if self._kambium.propagate_state and self.toolchanger:
                 self.toolchanger.state = self.toolchanger.StateType.READY
+
+            if (
+                self._kambium.offset_transform.installed
+                and self.apply_tool_offset
+                and not explicit_offset_applied
+            ):
+                self._kambium.sync_tool_offset()
         except Exception as e:
             self.log.always("Kambium Tool %s failed to deselect: %s" % (self.name, str(e)))
             self.state = self.StateType.ERROR
@@ -404,21 +452,32 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
                     ht.timer_heater_active_to_standby_delay.set_timer(
                         ex.active_to_standby_delay)
 
+    @property
+    def effective_offset(self) -> list[float]:
+        """Bottom-up effective offset: this tool's local offset plus its child toolchanger's
+        effective offset (if any). Blind to parent masks, groups, and roots."""
+        local = self.offset if self.offset is not None else [0.0, 0.0, 0.0]
+        total = [float(local[i]) for i in range(3)]
+        if self._kambium is not None:
+            child_tc = self._kambium._tools_having_tc.get(self)
+            if child_tc is not None:
+                child_eff = child_tc.effective_offset
+                for i in range(3):
+                    total[i] += float(child_eff[i])
+        return [round(v, 6) for v in total]
+
     def get_status(self, eventtime=None):  # pylint: disable=unused-argument
-        offset = self.offset if self.offset is not None else [0.0, 0.0, 0.0]
-        global_offset = (
-            self._kambium.global_offset
-            if (self._kambium is not None and getattr(self._kambium, "global_offset", None) is not None)
-            else [0.0, 0.0, 0.0]
-        )
+        local_offset = list(self.offset) if self.offset is not None else [0.0, 0.0, 0.0]
         toolchanger_name = self.toolchanger.name if getattr(self, "toolchanger", None) is not None else ""
         status = {
             "name": self.name,
             "number": self.number,
             "state": self.state,
             "toolchanger": toolchanger_name,
+            "tool_chain": [t.name for t in self.get_tool_chain()],
             "fans": self.fans,
-            "offset": [offset[i] + global_offset[i] for i in range(3)],
+            "offset": local_offset,
+            "effective_offset": self.effective_offset,
             "heater_names": [heater.name for heater in self.extruder.heaters],
             "heater_state": self.extruder.state,
             "heater_active_temp": self.extruder.active_temp,

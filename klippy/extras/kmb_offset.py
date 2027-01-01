@@ -1,0 +1,241 @@
+# Kambium - Tool Changer for Klipper
+# Internal gcode_move transform offset applier and phase-scoped macro hooks
+#
+# Copyright (C) 2026 Asher Edwards <asher@fiatnovum.com>
+#
+# This file may be distributed under the terms of the GNU GPLv3 license.
+#
+from __future__ import annotations
+import contextlib
+import typing
+
+if typing.TYPE_CHECKING:
+    try:
+        from klippy import gcode
+    except (ImportError, ValueError):
+        from ...klipper.klippy import gcode
+    from . import kmb
+
+_AXIS_NAMES = ("X", "Y", "Z")
+
+
+def _parse_axis_flags(gcmd: "gcode.GCodeCommand") -> list[bool]:
+    """Parse optional X/Y/Z or AXIS= flags from gcmd. Defaults to all three axes."""
+    explicit_x = gcmd.get("X", None) is not None
+    explicit_y = gcmd.get("Y", None) is not None
+    explicit_z = gcmd.get("Z", None) is not None
+    axis_param = gcmd.get("AXIS", None)
+    if axis_param is not None:
+        axis_upper = str(axis_param).upper()
+        if "ALL" in axis_upper:
+            return [True, True, True]
+        return [axis in axis_upper for axis in _AXIS_NAMES]
+    if explicit_x or explicit_y or explicit_z:
+        return [explicit_x, explicit_y, explicit_z]
+    return [True, True, True]
+
+
+class KambiumOffsetTransform:
+    """Lightweight gcode_move move_transform wrapper for Kambium tool offsets.
+
+    Chains cleanly with bed_mesh / skew_correction via next_transform.
+    Keeps Kambium's offset orthogonal to gcode_move.homing_position so user
+    babystepping, SET_GCODE_OFFSET Z=0, and RESTORE_GCODE_STATE cannot wipe
+    or drift Kambium's applied offset.
+    """
+
+    def __init__(self, printer, kambium: "kmb.Kambium"):
+        self.printer = printer
+        self.kambium = kambium
+        self.gcode_move = None
+        self.next_transform = None
+        self._installed: bool = False
+        self._active_offset: list[float] = [0.0, 0.0, 0.0]
+        self._frame_stack: list[dict[str, typing.Any]] = []
+
+    @property
+    def installed(self) -> bool:
+        return self._installed
+
+    @property
+    def active_offset(self) -> list[float]:
+        return list(self._active_offset)
+
+    @property
+    def current_frame_explicitly_applied(self) -> bool:
+        return bool(self._frame_stack and self._frame_stack[-1].get("explicit_apply", False))
+
+    def install(self) -> bool:
+        """Install this transform on gcode_move, wrapping any existing transform
+        (such as bed_mesh or skew_correction) via next_transform."""
+        if self._installed:
+            return True
+        gmove = self.printer.lookup_object("gcode_move", None)
+        if gmove is None or not hasattr(gmove, "set_move_transform"):
+            return False
+        self.gcode_move = gmove
+        self.next_transform = gmove.set_move_transform(self, force=True)
+        self._installed = True
+        return True
+
+    def move(self, newpos, speed):
+        """Apply Kambium's active offset before forwarding to next_transform."""
+        ox, oy, oz = self._active_offset
+        transformed = [
+            newpos[0] + ox,
+            newpos[1] + oy,
+            newpos[2] + oz,
+            newpos[3],
+        ]
+        self.next_transform.move(transformed, speed)
+
+    def get_position(self):
+        """Reverse Kambium's active offset on positions read back from next_transform."""
+        pos = list(self.next_transform.get_position())
+        ox, oy, oz = self._active_offset
+        pos[0] -= ox
+        pos[1] -= oy
+        pos[2] -= oz
+        return pos
+
+    def set_active_offset(self, offset: list[float]):
+        """Atomically update the active offset and call gcode_move.reset_last_position()."""
+        new_offset = [round(float(offset[i]), 6) for i in range(3)]
+        if new_offset == self._active_offset:
+            return
+        self._active_offset = new_offset
+        if self._installed and self.gcode_move is not None:
+            reset = getattr(self.gcode_move, "reset_last_position", None)
+            if callable(reset):
+                reset()
+
+    def push_frame(self, offset: typing.Optional[list[float]] = None):
+        """Push the current offset frame onto the stack and optionally switch to offset."""
+        self._frame_stack.append({
+            "offset": list(self._active_offset),
+            "explicit_apply": False,
+        })
+        if offset is not None:
+            self.set_active_offset(offset)
+
+    def pop_frame(self) -> typing.Optional[dict[str, typing.Any]]:
+        """Pop and restore the previous offset frame from the stack."""
+        if not self._frame_stack:
+            return None
+        frame = self._frame_stack.pop()
+        self.set_active_offset(frame["offset"])
+        return frame
+
+    def mark_explicit_apply(self):
+        """Record that the active macro scope explicitly modified the offset frame."""
+        if self._frame_stack:
+            self._frame_stack[-1]["explicit_apply"] = True
+
+    @contextlib.contextmanager
+    def scoped_frame(self, offset: typing.Optional[list[float]] = None):
+        """Context manager guaranteeing the previous offset frame is restored on error."""
+        self.push_frame(offset)
+        frame = self._frame_stack[-1]
+        try:
+            yield frame
+        finally:
+            if self._frame_stack and self._frame_stack[-1] is frame:
+                self._frame_stack.pop()
+                self.set_active_offset(frame["offset"])
+
+    def sync_from_kambium(self):
+        """Apply Kambium's computed global_offset to this transform."""
+        if not self._installed:
+            return
+        self.set_active_offset(self.kambium.global_offset)
+
+
+def _resolve_scope_offset(
+    kambium: "kmb.Kambium", gcmd: "gcode.GCodeCommand"
+) -> typing.Tuple[typing.Optional[list[float]], bool]:
+    """Resolve an optional target scope (GLOBAL, GROUP, TOOLCHANGER, TOOL/T).
+
+    Returns (offset_list, had_explicit_scope).
+    """
+    global_flag = gcmd.get("GLOBAL", None)
+    if global_flag is not None and kambium.parse_bool(str(global_flag)):
+        return list(kambium.global_offset), True
+
+    group_name = gcmd.get("GROUP", None)
+    if group_name is not None:
+        groups = kambium.get_active_offset_groups()
+        info = groups.get(str(group_name).strip())
+        return (list(info["offset"]) if info is not None else [0.0, 0.0, 0.0]), True
+
+    tc = kambium.get_toolchanger_from_gcmd(gcmd, explicit=True)
+    tool = kambium.get_tool_from_gcmd(gcmd, explicit=True)
+    if tool is not None:
+        return list(tool.effective_offset), True
+    if tc is not None:
+        return list(tc.effective_offset), True
+
+    return None, False
+
+
+def register_commands(kambium: "kmb.Kambium"):
+    """Register KMB_DISABLE_OFFSET and KMB_TOOL_OFFSET_APPLY G-code commands."""
+    gcode = kambium.gcode
+    printer = kambium.printer
+
+    cmd_disable_help = (
+        "[X=1] [Y=1] [Z=1] [AXIS=XYZ] [TOOL=<name>|T=<index>] "
+        "[TOOLCHANGER=<name>] [GROUP=<name>]\n"
+        "Disable Kambium's applied offset for the given axes (default XYZ) "
+        "or subtract the specified scope's contribution."
+    )
+
+    def cmd_KMB_DISABLE_OFFSET(gcmd: "gcode.GCodeCommand"):
+        try:
+            transform = kambium.offset_transform
+            axes = _parse_axis_flags(gcmd)
+            scope_offset, has_scope = _resolve_scope_offset(kambium, gcmd)
+            new_offset = transform.active_offset
+            if has_scope and scope_offset is not None:
+                for i in range(3):
+                    if axes[i]:
+                        new_offset[i] -= float(scope_offset[i])
+            else:
+                for i in range(3):
+                    if axes[i]:
+                        new_offset[i] = 0.0
+            transform.set_active_offset(new_offset)
+            transform.mark_explicit_apply()
+        except Exception as e:
+            raise printer.command_error(
+                f"Error disabling offset with command {gcmd.get_commandline()}: {str(e)}"
+            ) from e
+
+    cmd_apply_help = (
+        "[TOOL=<name>|T=<index>] [TOOLCHANGER=<name>] [GROUP=<name>|GLOBAL=1] "
+        "[X=1] [Y=1] [Z=1] [AXIS=XYZ]\n"
+        "Apply the offset of the specified tool, toolchanger, offset_group, or "
+        "computed global offset (default) on the given axes (default XYZ)."
+    )
+
+    def cmd_KMB_TOOL_OFFSET_APPLY(gcmd: "gcode.GCodeCommand"):
+        try:
+            transform = kambium.offset_transform
+            axes = _parse_axis_flags(gcmd)
+            scope_offset, has_scope = _resolve_scope_offset(kambium, gcmd)
+            target = scope_offset if (has_scope and scope_offset is not None) else kambium.global_offset
+            new_offset = transform.active_offset
+            for i in range(3):
+                if axes[i]:
+                    new_offset[i] = float(target[i])
+            transform.set_active_offset(new_offset)
+            transform.mark_explicit_apply()
+        except Exception as e:
+            raise printer.command_error(
+                f"Error applying offset with command {gcmd.get_commandline()}: {str(e)}"
+            ) from e
+
+    for cmd, func, desc in (
+        ("KMB_DISABLE_OFFSET", cmd_KMB_DISABLE_OFFSET, cmd_disable_help),
+        ("KMB_TOOL_OFFSET_APPLY", cmd_KMB_TOOL_OFFSET_APPLY, cmd_apply_help),
+    ):
+        gcode.register_command(cmd, func, desc=desc)

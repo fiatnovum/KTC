@@ -99,15 +99,27 @@ class TestKambium(KambiumTestCase):
         tc.state = st.ERROR
         self.assertEqual(self.kambium.state, st.ERROR)
 
-    def test_global_offset_save(self) -> None:
-        """Verify setting and adjusting global offsets via KMB_GLOBAL_OFFSET_SAVE."""
-        # Absolute set
-        self.harness.run_gcode("KMB_GLOBAL_OFFSET_SAVE X=1.5 Y=-2.0 Z=0.25")
-        self.assertEqual(self.kambium.global_offset, [1.5, -2.0, 0.25])
+    def test_global_offset_is_computed_read_only(self) -> None:
+        """Verify kmb.global_offset is a computed read-only property and KMB_GLOBAL_OFFSET_SAVE is removed."""
+        with self.assertRaises(AttributeError):
+            self.kambium.global_offset = [1.0, 2.0, 3.0]  # type: ignore[misc]
 
-        # Relative adjust
-        self.harness.run_gcode("KMB_GLOBAL_OFFSET_SAVE X_ADJUST=0.5 Z_ADJUST=-0.1")
-        self.assertEqual(self.kambium.global_offset, [2.0, -2.0, 0.15])
+        self.assertNotIn("KMB_GLOBAL_OFFSET_SAVE", self.harness.printer.gcode.commands)
+
+        # Updating toolchanger base offset via KMB_TOOL_OFFSET_SAVE
+        self.harness.run_gcode(
+            f"KMB_TOOL_OFFSET_SAVE TOOLCHANGER={self.kambium.default_toolchanger.name} X=1.5 Y=-2.0 Z=0.25"
+        )
+        self.assertEqual(self.kambium.default_toolchanger.offset, [1.5, -2.0, 0.25])
+        self.harness.run_gcode(
+            f"KMB_TOOL_OFFSET_SAVE TOOLCHANGER={self.kambium.default_toolchanger.name} X_ADJUST=0.5 Z_ADJUST=-0.1"
+        )
+        self.assertEqual(self.kambium.default_toolchanger.offset, [2.0, -2.0, 0.15])
+
+        # Active tool contributes tc.offset + tool.offset to computed global_offset
+        self.tool0.set_offset([0.5, 0.25, -0.15])
+        self.tool0.select(final_selected=True)
+        self.assertEqual(self.kambium.global_offset, [2.5, -1.75, 0.0])
 
     def test_tool_offset_save(self) -> None:
         """Verify setting and adjusting tool specific offsets via KMB_TOOL_OFFSET_SAVE."""

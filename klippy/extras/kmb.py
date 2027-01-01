@@ -25,6 +25,7 @@ from .kmb_base import (
 )
 from .kmb_heater import HeaterStateType
 from . import kmb_safety
+from . import kmb_offset
 
 # Only import these modules in Dev environment. Consult Dev_doc.md for more info.
 if typing.TYPE_CHECKING:
@@ -58,7 +59,6 @@ _TOOL_HELP = "\n [TOOL: Tool name] or [T: Tool number]"
 
 
 class Kambium(KambiumBaseClass, KambiumConstantsClass):
-    _allows_global_offset_init: bool = True
 
     def __init__(self, config: "configfile.ConfigWrapper"):
         super().__init__(config)
@@ -99,8 +99,9 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
 
         self._heaters_paused = {}
         self._saved_position = [None, None, None]
+        self._activation_seq: int = 0
+        self.offset_transform = kmb_offset.KambiumOffsetTransform(self.printer, self)
 
-        self.global_offset = [0.0, 0.0, 0.0]  # Global offset for all tools.
         self.tools_calibrate: typing.Optional["kmb_tools_calibrate.KambiumToolsCalibrate"] = None
 
         # Register events
@@ -131,8 +132,11 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
         ############################
         # Configure inherited parameters
         self.run_with_profile(self.configure_inherited_params)
-        self.run_with_profile(
-            self._recursive_configure_inherited_attributes, self.default_toolchanger)
+        for root_tc in self.get_root_toolchangers():
+            self.run_with_profile(
+                self._recursive_configure_inherited_attributes, root_tc)
+
+        self._migrate_legacy_global_offset()
 
         # Control that all tools and toolchangers are configured.
         if self._state < self.StateType.CONFIGURED:
@@ -149,7 +153,6 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
             "KMB_DESELECT_ALL",
             "KMB_TEMPERATURE_WAIT_WITH_TOLERANCE",
             "KMB_SET_AND_SAVE_PARTFAN_SPEED",
-            "KMB_GLOBAL_OFFSET_SAVE",
             "KMB_TOOL_SET_TEMPERATURE",
             "KMB_TOOL_OFFSET_SAVE",
             "KMB_SET_STATE",
@@ -170,15 +173,24 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
             desc = getattr(self, "cmd_" + cmd + "_help", None)
             self.gcode.register_command(cmd, func, desc=desc)
         kmb_safety.register_commands(self)
+        if self.uses_internal_tool_offset():
+            kmb_offset.register_commands(self)
 
     def _handle_ready(self):
         """This method is called when the printer is ready to print."""
-        # Initialize all toolchangers that have init_mode == ON_START.
-        self._recursive_initialize_toolchangers(
-            self.default_toolchanger,
-            self.default_toolchanger.__class__.InitModeType.ON_START,
-        )
+        # Initialize all toolchangers that have init_mode == ON_START across all root platforms.
+        for root_tc in self.get_root_toolchangers():
+            self._recursive_initialize_toolchangers(
+                root_tc,
+                root_tc.__class__.InitModeType.ON_START,
+            )
         self._register_tool_gcode_commands()
+
+        # Install internal move_transform after bed_mesh / skew_correction have registered,
+        # and sync the restored active offset (even if a tool triggered a reboot-attached ERROR).
+        if self.uses_internal_tool_offset():
+            self.offset_transform.install()
+            self.sync_tool_offset()
 
         # Check extended tool safety on reboot across all toolchangers
         for tc in self.all_toolchangers.values():
@@ -254,15 +266,11 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
             )
 
         # Add all toolchangers to the list of all toolchangers.
+        # Multiple root toolchangers (parent_tool is None) are allowed; each
+        # represents an independent motion platform.
         tc: "kmb_toolchanger.KambiumToolchanger"
         for tc in dict(self.printer.lookup_objects("kmb_toolchanger")).values():
             self.all_toolchangers[tc.name] = tc
-            # Check so all toolchangers besides the default toolchanger have a parent tool.
-            if self.default_toolchanger != tc and tc.parent_tool is None:
-                raise self.config.error(
-                    "Toolchanger %s has no parent_tool while it is not the default toolchanger."
-                    % tc.name
-                )
 
     def _config_tools(self):
         """
@@ -291,7 +299,8 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
                     )
 
         for tc in self.all_toolchangers.values():
-            self._tools_having_tc[tc.parent_tool] = tc
+            if tc.parent_tool is not None:
+                self._tools_having_tc[tc.parent_tool] = tc
 
         for tool in (self.TOOL_NONE, self.TOOL_UNKNOWN):
             self.all_tools[tool.name] = tool
@@ -353,9 +362,111 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
 
     def configure_inherited_params(self):
         super().configure_inherited_params()
-        # Get Offset from persistent storage
-        self.global_offset = self.persistent_state.get("global_offset", self.global_offset)
         KambiumBaseClass.state.fset(self, self.StateType.CONFIGURED)  # type: ignore
+
+    def _migrate_legacy_global_offset(self):
+        """Migrate legacy persisted kmb.global_offset once into default_toolchanger.offset."""
+        legacy_state = dict(self.persistent_state)
+        if "global_offset" not in legacy_state:
+            return
+        legacy_offset = legacy_state.pop("global_offset")
+        if (
+            isinstance(legacy_offset, (list, tuple))
+            and len(legacy_offset) == 3
+            and any(float(v) != 0.0 for v in legacy_offset)
+            and self.default_toolchanger is not None
+        ):
+            current = self.default_toolchanger.offset or [0.0, 0.0, 0.0]
+            migrated = [round(float(current[i]) + float(legacy_offset[i]), 6) for i in range(3)]
+            self.default_toolchanger.set_offset(migrated)
+            self.log.always(
+                f"Kambium WARNING: Migrated legacy persisted global_offset {list(legacy_offset)} "
+                f"into toolchanger '{self.default_toolchanger.name}' offset ({migrated}). "
+                "global_offset is now a computed read-only property."
+            )
+        else:
+            self.log.always(
+                f"Kambium WARNING: Removed deprecated persisted global_offset ({legacy_offset}). "
+                "global_offset is now a computed read-only property."
+            )
+        self._ensure_persistent()
+        self._kambium_persistent.save_value(
+            self._get_type_for_persistent_state(), legacy_state, "State", True
+        )
+
+    def next_activation_seq(self) -> int:
+        self._activation_seq += 1
+        return self._activation_seq
+
+    @staticmethod
+    def mask_offset_to_axes(offset: list[float], axes: str) -> list[float]:
+        """Mask an [x, y, z] offset list to the axes listed in axes (e.g. 'XYZ', 'Z')."""
+        axes_upper = (axes or "XYZ").upper()
+        return [
+            float(offset[i]) if INDEX_TO_XYZ[i] in axes_upper else 0.0
+            for i in range(3)
+        ]
+
+    def get_effective_offset(
+        self, node: typing.Optional[KambiumBaseClass]
+    ) -> list[float]:
+        """Return the bottom-up effective offset for a tool or toolchanger."""
+        if node is None or node in self.INVALID_TOOLS:
+            return [0.0, 0.0, 0.0]
+        return list(node.effective_offset)
+
+    def get_active_offset_groups(self) -> dict[str, dict[str, typing.Any]]:
+        """Arbitrate active root toolchangers by offset_group.
+
+        Within the same offset_group, only the most recently activated root
+        toolchanger with a selected tool contributes. Across different groups,
+        contributions sum per axis.
+        """
+        winners: dict[str, "kmb_toolchanger.KambiumToolchanger"] = {}
+        for root_tc in self.get_root_toolchangers():
+            if root_tc.selected_tool in self.INVALID_TOOLS:
+                continue
+            group = root_tc.offset_group
+            prev = winners.get(group)
+            if prev is None or root_tc._activation_seq > prev._activation_seq:
+                winners[group] = root_tc
+
+        result: dict[str, dict[str, typing.Any]] = {}
+        for group, root_tc in winners.items():
+            result[group] = {
+                "toolchanger": root_tc.name,
+                "active_tool": root_tc.active_tool.name,
+                "offset_axes": root_tc.offset_axes,
+                "offset": root_tc.effective_offset,
+            }
+        return result
+
+    @property
+    def global_offset(self) -> list[float]:
+        """Computed read-only final arbitrated [x, y, z] offset across all active offset_groups."""
+        total = [0.0, 0.0, 0.0]
+        for group_info in self.get_active_offset_groups().values():
+            group_offset = group_info["offset"]
+            for i in range(3):
+                total[i] += float(group_offset[i])
+        return [round(v, 6) for v in total]
+
+    def uses_internal_tool_offset(self) -> bool:
+        """Return True if apply_tool_offset is enabled on kmb, any toolchanger, or any tool."""
+        if getattr(self, "apply_tool_offset", False):
+            return True
+        for tc in self.all_toolchangers.values():
+            if getattr(tc, "apply_tool_offset", False):
+                return True
+        for tool in self.all_tools.values():
+            if tool not in self.INVALID_TOOLS and getattr(tool, "apply_tool_offset", False):
+                return True
+        return False
+
+    def sync_tool_offset(self):
+        """Sync the internal move_transform offset with kmb.global_offset when enabled."""
+        if self.offset_transform.installed:
+            self.offset_transform.sync_from_kambium()
 
     @property
     def active_tool(self) -> KambiumBaseToolClass:
@@ -386,6 +497,9 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
         if self._active_tool.toolchanger is not None:
             if self._active_tool.toolchanger.selected_tool != tool:
                 self._active_tool.toolchanger.selected_tool = tool  # type: ignore # subclassing
+            root_tc = self._active_tool.get_root_toolchanger()
+            if root_tc is not None and root_tc == self.default_toolchanger:
+                root_tc.active_tool = tool
 
         self.log.trace("kmb.active_tool set to: " + tool.name)
 
@@ -601,7 +715,11 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
             def deselect(tool: "kmb_tool.KambiumTool"):
                 if (
                     tool not in self.INVALID_TOOLS
-                    and tool.state == self.StateType.SELECTED
+                    and tool.state in (
+                        self.StateType.SELECTED,
+                        self.StateType.ACTIVE,
+                        self.StateType.ENGAGED,
+                    )
                 ):
                     tool.deselect()
 
@@ -960,11 +1078,6 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
                 f"Failing to resume all heaters: {str(e)}"
             ) from e
 
-    def set_global_offset(self, offset: list[float]):
-        """Update and persist the global XYZ offset."""
-        self.global_offset = list(offset)
-        self.persistent_state_set("global_offset", list(self.global_offset))
-
     def offset_from_gcmd(self, gcmd: "gcode.GCodeCommand", offset: list) -> list[float]:
         result = list(offset)
         for axis in ("X", "Y", "Z"):
@@ -977,23 +1090,25 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
         return result
 
     cmd_KMB_TOOL_OFFSET_SAVE_help = (
-        "Set and save the tool offset." + _TOOL_HELP + _OFFSET_HELP
+        "Set and save a tool or toolchanger local offset."
+        + _TOOL_HELP + " [TOOLCHANGER: Toolchanger name]" + _OFFSET_HELP
     )
 
     def cmd_KMB_TOOL_OFFSET_SAVE(
         self, gcmd: "gcode.GCodeCommand"
     ):  # pylint: disable=invalid-name
-        tool: 'kmb_tool.KambiumTool' = self.get_tool_from_gcmd(gcmd)
+        tc = self.get_toolchanger_from_gcmd(gcmd, explicit=True)
+        tool = self.get_tool_from_gcmd(gcmd, explicit=True)
+        if tool is None and tc is not None:
+            base_offset = tc.offset if tc.offset is not None else [0.0, 0.0, 0.0]
+            tc.set_offset(self.offset_from_gcmd(gcmd, base_offset))
+            self.log.always(f"Toolchanger {tc.name} offset set to: {tc.offset}")
+            return
+        if tool is None:
+            tool = self.get_tool_from_gcmd(gcmd)
         base_offset = tool.offset if tool.offset is not None else [0.0, 0.0, 0.0]
         tool.set_offset(self.offset_from_gcmd(gcmd, base_offset))
         self.log.always(f"Tool {tool.name} offset set to: {tool.offset}")
-
-    cmd_KMB_GLOBAL_OFFSET_SAVE_help = "Set the global tool offset" + _OFFSET_HELP
-
-    def cmd_KMB_GLOBAL_OFFSET_SAVE(self, gcmd):  # pylint: disable=invalid-name
-        base_offset = self.global_offset if self.global_offset is not None else [0.0, 0.0, 0.0]
-        self.set_global_offset(self.offset_from_gcmd(gcmd, base_offset))
-        self.log.always(f"Global offset set to: {self.global_offset}")
 
     ###########################################
     # TOOL REMAPING                           #
@@ -1054,19 +1169,28 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
             ) from e
 
     def get_status(self, eventtime=None):  # pylint: disable=unused-argument
-        global_offset = self.global_offset if self.global_offset is not None else [0.0, 0.0, 0.0]
         active_tool_name = self.active_tool.name if getattr(self, "active_tool", None) is not None else ""
         active_tool_number = self.active_tool.number if getattr(self, "active_tool", None) is not None else None
         tool_none_name = self.TOOL_NONE.name if getattr(self, "TOOL_NONE", None) is not None else ""
         tool_unknown_name = self.TOOL_UNKNOWN.name if getattr(self, "TOOL_UNKNOWN", None) is not None else ""
+        offset_groups = self.get_active_offset_groups() if getattr(self, "all_toolchangers", None) else {}
+        global_offset = [0.0, 0.0, 0.0]
+        for group_info in offset_groups.values():
+            for i in range(3):
+                global_offset[i] += float(group_info["offset"][i])
+        global_offset = [round(v, 6) for v in global_offset]
         status = {
             "global_offset": global_offset,
+            "apply_tool_offset": bool(self.uses_internal_tool_offset()),
+            "applied_offset": self.offset_transform.active_offset,
+            "offset_groups": offset_groups,
             "active_tool": active_tool_name,  # Active tool name for GCode compatibility.
             "active_tool_n": active_tool_number,  # Active tool number for GCode compatibility.
             "saved_fan_speed": self.saved_fan_speed,
             "state": self.state,
             "tools": list(self.all_tools.keys()) if getattr(self, "all_tools", None) is not None else [],
             "toolchangers": list(self.all_toolchangers.keys()) if getattr(self, "all_toolchangers", None) is not None else [],
+            "root_toolchangers": [tc.name for tc in self.get_root_toolchangers()],
             "TOOL_NONE": tool_none_name,
             "TOOL_UNKNOWN": tool_unknown_name,
             "params_available": str(self.params.keys()),
@@ -1204,6 +1328,17 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
             toolchanger = self.default_toolchanger
         return toolchanger
 
+    def get_root_toolchangers(self) -> list["kmb_toolchanger.KambiumToolchanger"]:
+        """Return all root toolchangers (parent_tool is None), with default_toolchanger first."""
+        roots = [
+            tc for tc in self.all_toolchangers.values()
+            if tc.parent_tool is None
+        ]
+        if self.default_toolchanger in roots:
+            roots.remove(self.default_toolchanger)
+            roots.insert(0, self.default_toolchanger)
+        return roots
+
     def traverse_tools_from_deepest(self, func):
         def _get_nested_tools(self: Kambium, toolchanger: "kmb_toolchanger.KambiumToolchanger"):
             nested_tools = []
@@ -1222,8 +1357,9 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
             else:
                 func(item)
 
-        nested_tools = _get_nested_tools(self, self.default_toolchanger)
-        _recursive_traverse_tools(self, nested_tools, func)
+        for root_tc in self.get_root_toolchangers():
+            nested_tools = _get_nested_tools(self, root_tc)
+            _recursive_traverse_tools(self, nested_tools, func)
 
     @staticmethod
     def tool_fan_speed_set(tool: "kmb_tool.KambiumTool", speed: float):

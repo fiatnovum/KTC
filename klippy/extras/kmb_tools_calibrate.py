@@ -389,7 +389,7 @@ class KambiumToolsCalibrate(KambiumBaseClass, KambiumConstantsClass):
 
     cmd_KMB_TOOL_CALIBRATE_OFFSET_help = (
         "Calibrate current tool offset relative to reference sensor location."
-        + "\n [AXIS=ALL|X|Y|Z] or [X=1] [Y=1] [Z=1] [TOOL: Tool name | global] [T: Tool number] [SAVE=0|1]"
+        + "\n [AXIS=ALL|X|Y|Z] or [X=1] [Y=1] [Z=1] [TOOL: Tool name] [T: Tool number] [SAVE=0|1]"
     )
 
     def cmd_KMB_TOOL_CALIBRATE_OFFSET(self, gcmd: "gcode.GCodeCommand"):
@@ -408,21 +408,22 @@ class KambiumToolsCalibrate(KambiumBaseClass, KambiumConstantsClass):
         if self.kambium is not None:
             tool_param = gcmd.get("TOOL", None)
             if tool_param is not None and tool_param.strip().lower() == "global":
-                if self.kambium.global_offset is not None:
-                    existing_offset = list(self.kambium.global_offset)
+                raise gcmd.error(
+                    "TOOL=global has been removed; global_offset is now computed from active offset groups. "
+                    "Save offsets to a tool or toolchanger instead."
+                )
+            target_tool = None
+            if tool_param is not None or gcmd.get("T", None) is not None:
+                target_tool = self.kambium.get_tool_from_gcmd(gcmd)
             else:
-                target_tool = None
-                if tool_param is not None or gcmd.get("T", None) is not None:
-                    target_tool = self.kambium.get_tool_from_gcmd(gcmd)
-                else:
-                    target_tool = self.kambium.active_tool
-                if (
-                    target_tool
-                    and target_tool != self.TOOL_UNKNOWN
-                    and target_tool != self.TOOL_NONE
-                    and target_tool.offset is not None
-                ):
-                    existing_offset = list(target_tool.offset)
+                target_tool = self.kambium.active_tool
+            if (
+                target_tool
+                and target_tool != self.TOOL_UNKNOWN
+                and target_tool != self.TOOL_NONE
+                and target_tool.offset is not None
+            ):
+                existing_offset = list(target_tool.offset)
 
         offset_x = (
             (location[0] - self.sensor_location[0])
@@ -455,7 +456,7 @@ class KambiumToolsCalibrate(KambiumBaseClass, KambiumConstantsClass):
 
     cmd_KMB_TOOL_CALIBRATE_SAVE_help = (
         "Save tool offset calibration to Kambium persistent storage or config."
-        + "\n [TOOL: Tool name | global] or [T: Tool number]"
+        + "\n [TOOL: Tool name] or [T: Tool number]"
         + "\n [AXIS=ALL|X|Y|Z] or [X=1] [Y=1] [Z=1]"
         + "\n [SECTION: Config section] [ATTRIBUTE: Config attribute]"
         + "\n [MACRO: Macro name] [VARIABLE: Macro variable]"
@@ -513,21 +514,10 @@ class KambiumToolsCalibrate(KambiumBaseClass, KambiumConstantsClass):
         if self.kambium is not None:
             tool_param = gcmd.get("TOOL", None)
             if tool_param is not None and tool_param.strip().lower() == "global":
-                new_offset = (
-                    list(self.kambium.global_offset)
-                    if self.kambium.global_offset is not None
-                    else [0.0, 0.0, 0.0]
+                raise gcmd.error(
+                    "TOOL=global has been removed; global_offset is now computed from active offset groups. "
+                    "Save offsets to a tool or toolchanger instead."
                 )
-                if save_x:
-                    new_offset[0] = round(self.last_result.x, 6)
-                if save_y:
-                    new_offset[1] = round(self.last_result.y, 6)
-                if save_z:
-                    new_offset[2] = round(self.last_result.z, 6)
-                self.kambium.set_global_offset(new_offset)
-                msg = f"Kambium Global offset set to: {self.kambium.global_offset}"
-                self.log_always(msg)
-                return
 
             # Resolve target tool
             target_tool: typing.Optional["kmb_tool.KambiumTool"] = None

@@ -68,6 +68,7 @@ PARAMS_TO_INHERIT = {"_engage_gcode": "",
                      "_on_set_active_tool_gcode": "",
                      "_on_tool_mount_gcode": "",
                      "_on_tool_dismount_gcode": "",
+                     "apply_tool_offset": False,
                      }
 
 # Inheritable parameters that hold G-code templates to compile and cache.
@@ -108,7 +109,6 @@ class KambiumConfigurableEnum(Enum):
 
 class KambiumBaseClass:
     """Base class for Kambium. Contains common methods and properties."""
-    _allows_global_offset_init: bool = False
 
     def __init__(self, config: "configfile.ConfigWrapper"): # type: ignore
         self.config = typing.cast('configfile.ConfigWrapper', config)
@@ -194,6 +194,9 @@ class KambiumBaseClass:
         )
         self._on_tool_mount_gcode = config.get("on_tool_mount_gcode", None)
         self._on_tool_dismount_gcode = config.get("on_tool_dismount_gcode", None)
+        self.apply_tool_offset: typing.Optional[bool] = config.getboolean(
+            "apply_tool_offset", None
+        )
 
         # Minimum time is 0.1 seconds. 0 disables the timer thus never changes the temperature.
         self._heater_active_to_standby_delay_in_config = self.config.getfloat(
@@ -231,7 +234,7 @@ class KambiumBaseClass:
         # Initiating values are only red once and then saved to the persistent state and
         # must be removed from the config file to continue.
         self._initiating_config = {}
-        # Offset as a list of 3 floats. Also valid for global_offset.
+        # Offset as a list of 3 floats (local to this object).
         init: str = ""
         # Check first if the section exists in the configuration, get_prefix_options will fail otherwise.
         if config.has_section(config.get_name()):
@@ -239,10 +242,12 @@ class KambiumBaseClass:
                 init = init.strip().lower()
                 if 'offset' in init:
                     try:
-                        if init == "init_global_offset" and not self._allows_global_offset_init:
+                        if init == "init_global_offset":
                             raise ValueError(
-                                "init_global_offset is only valid for the topmost Kambium object.")
-                        elif init != "init_global_offset" and init != "init_offset":
+                                "init_global_offset has been removed. "
+                                "Use init_offset on the default toolchanger instead."
+                            )
+                        elif init != "init_offset":
                             raise ValueError(
                                 f"Invalid initializing option name {init} "
                                 + f"for {self.config.get_name()}.")
@@ -520,6 +525,11 @@ class KambiumBaseClass:
     def _get_type_for_persistent_state(self) -> str:
         return "kmb"
 
+    def set_offset(self, offset: list[float]):
+        """Update and persist this object's local XYZ offset."""
+        self.offset = list(offset)
+        self.persistent_state_set("offset", list(self.offset))
+
     @staticmethod
     def is_float(value: str) -> bool:
         try:
@@ -583,6 +593,33 @@ class KambiumBaseChangerClass(KambiumBaseClass):
     def _get_type_for_persistent_state(self) -> str:
         return "kmb_toolchanger_" + self.name.lower()
 
+    def get_root_toolchanger(self) -> 'KambiumBaseChangerClass':
+        """Walk parent_tool links upward and return the root toolchanger for this platform."""
+        node: 'KambiumBaseChangerClass' = self
+        visited: set[int] = set()
+        while node.parent_tool is not None:
+            if id(node) in visited:
+                raise ValueError(f"Cycle detected in toolchanger hierarchy at '{node.name}'.")
+            visited.add(id(node))
+            parent_tc = node.parent_tool.toolchanger
+            if parent_tc is None:
+                break
+            node = parent_tc
+        return node
+
+    def get_tool_chain(self) -> list['KambiumBaseToolClass']:
+        """Return the ancestor tool chain from root down to parent_tool (empty for root)."""
+        if self.parent_tool is None:
+            return []
+        return self.parent_tool.get_tool_chain()
+
+    def is_primary_platform(self) -> bool:
+        """Return True if this toolchanger belongs to the primary (default) root platform."""
+        kambium = self._kambium
+        if kambium is None or kambium.default_toolchanger is None:
+            return True
+        return self.get_root_toolchanger() == kambium.default_toolchanger
+
 class KambiumBaseToolClass(KambiumBaseClass):
     '''Base class for tools. Contains common methods and properties.'''
     def __init__(self, config: "configfile.ConfigWrapper",
@@ -604,6 +641,29 @@ class KambiumBaseToolClass(KambiumBaseClass):
     def _get_type_for_persistent_state(self) -> str:
         return "kmb_tool_" + self.name.lower()
 
+    def get_root_toolchanger(self) -> typing.Optional['kmb_toolchanger.KambiumToolchanger']:
+        """Return the root toolchanger for this tool's platform, or None if unattached."""
+        if self.toolchanger is None:
+            return None
+        return self.toolchanger.get_root_toolchanger()
+
+    def get_tool_chain(self) -> list['KambiumBaseToolClass']:
+        """Return the tool chain from the root platform tool down to self."""
+        if self in KambiumConstantsClass.INVALID_TOOLS:
+            return []
+        chain: list['KambiumBaseToolClass'] = []
+        visited: set[int] = set()
+        node: typing.Optional['KambiumBaseToolClass'] = self
+        while node is not None and node not in KambiumConstantsClass.INVALID_TOOLS:
+            if id(node) in visited:
+                raise ValueError(f"Cycle detected in tool hierarchy at '{node.name}'.")
+            visited.add(id(node))
+            chain.append(node)
+            tc = node.toolchanger
+            node = tc.parent_tool if tc is not None else None
+        chain.reverse()
+        return chain
+
     @KambiumBaseClass.state.setter
     def state(self, value):
         '''Set state of the tool. Cross-element state transitions are performed
@@ -618,11 +678,6 @@ class KambiumBaseToolClass(KambiumBaseClass):
             self.log.always("Kambium Tool %s is now in error state." % self.name)
         elif self._state == self.StateType.DROPPED and self.log is not None:
             self.log.always("Kambium Tool %s is now in dropped state." % self.name)
-
-    def set_offset(self, offset: list[float]):
-        """Update and persist this tool's XYZ offset."""
-        self.offset = list(offset)
-        self.persistent_state_set("offset", list(self.offset))
 
     def select(self, final_selected=False):
         pass
