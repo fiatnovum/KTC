@@ -16,6 +16,8 @@
   | Command | Description | 
   | ------- | ----------- |
   | `KMB_TOOL_OFFSET_SAVE [TOOL=<name> \| T=<index> \| TOOLCHANGER=<name>] [ [[X=<pos>] [Y=<pos>] [Z=<pos>]] \| [[X_ADJUST=<adjust>] [Y_ADJUST=<adjust>] [Z_ADJUST=<adjust>]] ]` | Save the local positional offset of an individual tool or toolchanger (such as a platform base offset) to persistent storage. Reports the current local offset if no offset parameter is provided. (`KMB_GLOBAL_OFFSET_SAVE` has been removed; `kmb.global_offset` is now a computed read-only property.) |
+  | `KMB_DISABLE_OFFSET [X=1] [Y=1] [Z=1] [AXIS=XYZ] [TOOL=<name> \| T=<index>] [TOOLCHANGER=<name>] [GROUP=<name>]` | *(Requires `apply_tool_offset: True`)* Disable Kambium's applied `move_transform` offset on the given axes (default `XYZ`), or subtract the specified scope's contribution. |
+  | `KMB_TOOL_OFFSET_APPLY [TOOL=<name> \| T=<index>] [TOOLCHANGER=<name>] [GROUP=<name> \| GLOBAL=1] [X=1] [Y=1] [Z=1] [AXIS=XYZ]` | *(Requires `apply_tool_offset: True`)* Apply the offset of a tool, toolchanger, `offset_group`, or computed `global` offset (default) to the internal `move_transform` on the given axes (default `XYZ`). |
   <br>
 
   ## ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) Tool Offset Calibration Commands (`kmb_tools_calibrate`)

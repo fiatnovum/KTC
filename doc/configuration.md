@@ -117,6 +117,14 @@ When not specified they will be initialized with the default value as below.
 
 #parent_must_be_selected_on_deselect = True
 #   Used with nested toolchangers having 'force_deselect_when_parent_deselects = False'
+
+#apply_tool_offset = False
+#   When True, Kambium installs an internal gcode_move move_transform wrapper
+#   (chaining after bed_mesh / skew_correction) to apply kmb.global_offset
+#   without touching Klipper's gcode_move.homing_position.
+#   Defaults to False for migration safety so legacy SET_GCODE_OFFSET macros
+#   keep working until you opt in.
+#   Enables KMB_DISABLE_OFFSET and KMB_TOOL_OFFSET_APPLY for macro hooks.
 #   When deselecting all tools with 'KMB_DESELECT_ALL' if 0-1 is selected but not 0 is:
 #     If True, it will first select 0 before deselecting 0-1 and then 0.
 #     If False, it will run 'tool_deselect_gcode' for 0-1 while not 0 is selected.

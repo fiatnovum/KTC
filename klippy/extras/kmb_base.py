@@ -68,6 +68,7 @@ PARAMS_TO_INHERIT = {"_engage_gcode": "",
                      "_on_set_active_tool_gcode": "",
                      "_on_tool_mount_gcode": "",
                      "_on_tool_dismount_gcode": "",
+                     "apply_tool_offset": False,
                      }
 
 # Inheritable parameters that hold G-code templates to compile and cache.
@@ -193,6 +194,9 @@ class KambiumBaseClass:
         )
         self._on_tool_mount_gcode = config.get("on_tool_mount_gcode", None)
         self._on_tool_dismount_gcode = config.get("on_tool_dismount_gcode", None)
+        self.apply_tool_offset: typing.Optional[bool] = config.getboolean(
+            "apply_tool_offset", None
+        )
 
         # Minimum time is 0.1 seconds. 0 disables the timer thus never changes the temperature.
         self._heater_active_to_standby_delay_in_config = self.config.getfloat(

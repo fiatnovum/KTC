@@ -25,6 +25,7 @@ from .kmb_base import (
 )
 from .kmb_heater import HeaterStateType
 from . import kmb_safety
+from . import kmb_offset
 
 # Only import these modules in Dev environment. Consult Dev_doc.md for more info.
 if typing.TYPE_CHECKING:
@@ -99,6 +100,7 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
         self._heaters_paused = {}
         self._saved_position = [None, None, None]
         self._activation_seq: int = 0
+        self.offset_transform = kmb_offset.KambiumOffsetTransform(self.printer, self)
 
         self.tools_calibrate: typing.Optional["kmb_tools_calibrate.KambiumToolsCalibrate"] = None
 
@@ -171,6 +173,8 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
             desc = getattr(self, "cmd_" + cmd + "_help", None)
             self.gcode.register_command(cmd, func, desc=desc)
         kmb_safety.register_commands(self)
+        if self.uses_internal_tool_offset():
+            kmb_offset.register_commands(self)
 
     def _handle_ready(self):
         """This method is called when the printer is ready to print."""
@@ -181,6 +185,12 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
                 root_tc.__class__.InitModeType.ON_START,
             )
         self._register_tool_gcode_commands()
+
+        # Install internal move_transform after bed_mesh / skew_correction have registered,
+        # and sync the restored active offset (even if a tool triggered a reboot-attached ERROR).
+        if self.uses_internal_tool_offset():
+            self.offset_transform.install()
+            self.sync_tool_offset()
 
         # Check extended tool safety on reboot across all toolchangers
         for tc in self.all_toolchangers.values():
@@ -440,6 +450,23 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
             for i in range(3):
                 total[i] += float(group_offset[i])
         return [round(v, 6) for v in total]
+
+    def uses_internal_tool_offset(self) -> bool:
+        """Return True if apply_tool_offset is enabled on kmb, any toolchanger, or any tool."""
+        if getattr(self, "apply_tool_offset", False):
+            return True
+        for tc in self.all_toolchangers.values():
+            if getattr(tc, "apply_tool_offset", False):
+                return True
+        for tool in self.all_tools.values():
+            if tool not in self.INVALID_TOOLS and getattr(tool, "apply_tool_offset", False):
+                return True
+        return False
+
+    def sync_tool_offset(self):
+        """Sync the internal move_transform offset with kmb.global_offset when enabled."""
+        if self.offset_transform.installed:
+            self.offset_transform.sync_from_kambium()
 
     @property
     def active_tool(self) -> KambiumBaseToolClass:
@@ -1154,6 +1181,8 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
         global_offset = [round(v, 6) for v in global_offset]
         status = {
             "global_offset": global_offset,
+            "apply_tool_offset": bool(self.uses_internal_tool_offset()),
+            "applied_offset": self.offset_transform.active_offset,
             "offset_groups": offset_groups,
             "active_tool": active_tool_name,  # Active tool name for GCode compatibility.
             "active_tool_n": active_tool_number,  # Active tool number for GCode compatibility.

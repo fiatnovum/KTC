@@ -211,14 +211,23 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
             # Log the time it takes for tool mount.
             self.log.track_tool_selecting_start(self)
 
-            # Run the gcode for pickup.
+            # Run the gcode for pickup inside a scoped offset frame so errors restore cleanly.
             if self.toolchanger and getattr(self.toolchanger, "safety", None):
                 self.toolchanger.safety.begin_toolchange()
+            explicit_offset_applied = False
             try:
                 self.state = self.StateType.SELECTING
                 if self._kambium.propagate_state and self.toolchanger:
                     self.toolchanger.state = self.toolchanger.StateType.CHANGING
-                self.run_gcode_template("_tool_select_gcode")
+                if self._kambium.offset_transform.installed and self.apply_tool_offset:
+                    with self._kambium.offset_transform.scoped_frame() as frame:
+                        self.run_gcode_template("_tool_select_gcode")
+                        explicit_offset_applied = bool(frame.get("explicit_apply", False))
+                        if explicit_offset_applied:
+                            final_offset = self._kambium.offset_transform.active_offset
+                            frame["offset"] = final_offset
+                else:
+                    self.run_gcode_template("_tool_select_gcode")
                 # Check that the gcode has changed the state.
             except Exception as e:
                 raise self.printer.command_error("Failed to run tool_select_gcode: " + str(e)) from e
@@ -257,6 +266,14 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
                     self._kambium.active_tool = self
                 self.log.track_tool_selected_start(self)
                 self.state = self.StateType.ACTIVE
+
+            # Apply default offset frame if the macro did not explicitly override it.
+            if (
+                self._kambium.offset_transform.installed
+                and self.apply_tool_offset
+                and not explicit_offset_applied
+            ):
+                self._kambium.sync_tool_offset()
 
         except Exception as e:
             self.log.always("Kambium Tool %s failed to select: %s" % (self.name, str(e)))
@@ -301,8 +318,16 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
                 for t in reversed(tools_to_select):
                     t.select()
 
+            explicit_offset_applied = False
             try:
-                self.run_gcode_template("_tool_deselect_gcode")
+                if self._kambium.offset_transform.installed and self.apply_tool_offset:
+                    with self._kambium.offset_transform.scoped_frame() as frame:
+                        self.run_gcode_template("_tool_deselect_gcode")
+                        explicit_offset_applied = bool(frame.get("explicit_apply", False))
+                        if explicit_offset_applied:
+                            frame["offset"] = self._kambium.offset_transform.active_offset
+                else:
+                    self.run_gcode_template("_tool_deselect_gcode")
             except Exception as e:
                 raise self.printer.command_error("Failed to run tool_deselect_gcode: " + str(e)) from e
             # Check that the gcode did not set ERROR; auto-complete when propagate_state is True.
@@ -339,6 +364,13 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
 
             if self._kambium.propagate_state and self.toolchanger:
                 self.toolchanger.state = self.toolchanger.StateType.READY
+
+            if (
+                self._kambium.offset_transform.installed
+                and self.apply_tool_offset
+                and not explicit_offset_applied
+            ):
+                self._kambium.sync_tool_offset()
         except Exception as e:
             self.log.always("Kambium Tool %s failed to deselect: %s" % (self.name, str(e)))
             self.state = self.StateType.ERROR

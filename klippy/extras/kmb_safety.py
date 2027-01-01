@@ -288,12 +288,14 @@ class KambiumSafety:
 
     def _set_kambium_active_tool(self, tool):
         """Updates kmb.active_tool only when this toolchanger is on the primary platform.
-        Always updates the root platform's own active_tool tracker."""
+        Always updates the root platform's own active_tool tracker and syncs offset transform."""
         root_tc = self.toolchanger.get_root_toolchanger()
         if root_tc is not None and tool is not None:
             root_tc.active_tool = tool
         if self._is_primary_platform() and self.toolchanger._kambium:
             self.toolchanger._kambium.active_tool = tool
+        if self.toolchanger._kambium is not None:
+            self.toolchanger._kambium.sync_tool_offset()
 
     def handle_sensor_change(
         self,

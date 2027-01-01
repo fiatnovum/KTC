@@ -1,6 +1,8 @@
 # Macros used by Kambium have this object states accesible
 ## ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) **Kambium** - Is always accessible
   - `global_offset` - Computed read-only `[X, Y, Z]` offset arbitrated across all active `offset_group`s (platforms in the same group are mutually exclusive, most recently activated wins; platforms in different groups sum per axis).
+  - `apply_tool_offset` - `True` if internal `move_transform` offset application is enabled on `[kmb]` or any toolchanger/tool.
+  - `applied_offset` - Current `[X, Y, Z]` offset actively applied by Kambium's internal `move_transform`.
   - `offset_groups` - Dict of active offset groups mapping group name to `{toolchanger, active_tool, offset_axes, offset}`.
   - `root_toolchangers` - List of root toolchanger names (with `default_toolchanger` first).
   - `active_tool` - Name of the active tool. Special names are: 'tool_unknown' and 'tool_none'. 

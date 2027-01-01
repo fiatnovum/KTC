@@ -86,11 +86,11 @@ Pure offset math and status exposure; testable in unit tests before touching Kli
 ### Phase 5C: Internal `gcode_move` Transform & Phase-Scoped Macro Hooks
 Gated behind `apply_tool_offset: False` (default `False` for migration safety, inheritable). Isolated here for safe hardware testing and rollback:
 
-- [ ] **Internal `gcode_move` transform offset applier (`move_transform`)** — Add a lightweight `gcode_move.set_move_transform()` wrapper (chaining cleanly with `bed_mesh` / `skew_correction` via `next_transform`) instead of using `SET_GCODE_OFFSET`:
+- [x] **Internal `gcode_move` transform offset applier (`move_transform`)** — Add a lightweight `gcode_move.set_move_transform()` wrapper (chaining cleanly with `bed_mesh` / `skew_correction` via `next_transform`) instead of using `SET_GCODE_OFFSET`:
   - Keeps Kambium's offset orthogonal to Klipper's `gcode_move.homing_position` so user babystepping, `SET_GCODE_OFFSET Z=0`, and `RESTORE_GCODE_STATE` cannot wipe or drift Kambium's applied offset.
   - Swapping offset frames (tool/bedplate change or `KMB_DISABLE_OFFSET`) updates the active offset atomically and calls `gcode_move.reset_last_position()`.
   - **Wrap order note:** In Klipper, the *last* registered transform wraps the previous one (`G-code → last.move() → prev.move() → toolhead.move()`). Register **after** `bed_mesh` / `skew_correction` so Kambium applies its offset *before* mesh lookup (true nozzle XY coordinates) and reverses it after on `get_position()`.
-- [ ] **Phase-scoped offset hooks** — Under `apply_tool_offset`:
+- [x] **Phase-scoped offset hooks** — Under `apply_tool_offset`:
   - Allow users in `SELECT_TOOL`, `DESELECT_TOOL`, `TOOLCHANGE`, and other related macros to use `KMB_DISABLE_OFFSET` with per-axis and per-scope/group/platform override capability. Use `try/finally` around macro execution so an error mid-macro restores the previous offset frame. Default scope is `SELECT_TOOL`.
   - Allow users to apply offsets from any scope, toolchanger, tool, `offset_group`, or computed `global` via `KMB_TOOL_OFFSET_APPLY` with optional axis parameters (`X`, `Y`, `Z`; defaults to all axes). All offset math stays internal using the tree/group model.
   - If no offset frame is explicitly applied in the macro, default to the offset stack frame from the tool currently being selected/deselected/toolchanged.
