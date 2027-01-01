@@ -188,6 +188,37 @@ class TestKambium(KambiumTestCase):
         self.assertEqual(self.kambium.default_toolchanger.selected_tool, self.kambium.TOOL_NONE)
         self.assertEqual(self.kambium.active_tool, self.kambium.TOOL_NONE)
 
+    def test_deselect_all_by_tool_number_name_and_toolchanger(self) -> None:
+        """Verify KMB_DESELECT_ALL supports T=, TOOL=, and TOOLCHANGER= scopes."""
+        tc = self.kambium.default_toolchanger
+
+        # Deselect by T=<index>
+        self.tool0.select(final_selected=True)
+        self.harness.run_gcode("KMB_DESELECT_ALL T=0")
+        self.assertEqual(tc.selected_tool, self.kambium.TOOL_NONE)
+        self.assertEqual(self.kambium.active_tool, self.kambium.TOOL_NONE)
+
+        # Deselect by TOOL=<name>
+        self.tool0.select(final_selected=True)
+        self.harness.run_gcode(f"KMB_DESELECT_ALL TOOL={self.tool0.name}")
+        self.assertEqual(tc.selected_tool, self.kambium.TOOL_NONE)
+
+        # Deselect by TOOLCHANGER=<name>
+        self.tool0.select(final_selected=True)
+        self.harness.run_gcode(f"KMB_DESELECT_ALL TOOLCHANGER={tc.name}")
+        self.assertEqual(tc.selected_tool, self.kambium.TOOL_NONE)
+
+        # Calling KMB_DESELECT_ALL T=0 when already deselected is a clean no-op
+        self.harness.run_gcode("KMB_DESELECT_ALL T=0")
+        self.assertEqual(tc.selected_tool, self.kambium.TOOL_NONE)
+
+    def test_deselect_all_rejects_conflicting_params(self) -> None:
+        """Verify KMB_DESELECT_ALL errors if both TOOL/T and TOOLCHANGER are specified."""
+        with self.assertRaises(Exception):
+            self.harness.run_gcode(
+                f"KMB_DESELECT_ALL T=0 TOOLCHANGER={self.kambium.default_toolchanger.name}"
+            )
+
     def test_kmb_t_command_uses_cmd_select_tool(self) -> None:
         """Verify KMB_T# registers cmd_SelectTool and passes final_selected=True."""
         from unittest.mock import patch

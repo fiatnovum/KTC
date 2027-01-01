@@ -826,20 +826,89 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
                 f"Failed to run on_set_active_tool_gcode: {e}"
             ) from e
 
-    cmd_KMB_DESELECT_ALL_help = "Deselect all tools"
+    cmd_KMB_DESELECT_ALL_help = (
+        "[TOOL=<name> | T=<index> | TOOLCHANGER=<name>]\n"
+        + "Recursively deselect all tools, or only tools within the specified tool or toolchanger scope."
+    )
 
     def cmd_KMB_DESELECT_ALL(
         self, gcmd=None
-    ):  # pylint: disable=invalid-name, unused-argument
-        self.run_with_profile(self.deselect_all_tools)
+    ):  # pylint: disable=invalid-name
+        tool = None
+        toolchanger = None
+        if gcmd is not None:
+            tool = self.get_tool_from_gcmd(gcmd, explicit=True)
+            toolchanger = self.get_toolchanger_from_gcmd(gcmd, explicit=True)
+            if tool is not None and toolchanger is not None:
+                raise gcmd.error(
+                    "Can't use both TOOL/T and TOOLCHANGER parameter at the same time."
+                )
+        self.run_with_profile(
+            self.deselect_all_tools, tool=tool, toolchanger=toolchanger
+        )
 
-    def deselect_all_tools(self):
-        if self.active_tool == self.TOOL_UNKNOWN:
+    def _collect_toolchanger_subtree(
+        self, toolchanger: "kmb_toolchanger.KambiumToolchanger"
+    ) -> list["kmb_toolchanger.KambiumToolchanger"]:
+        subtree = [toolchanger]
+        for tool in toolchanger.tools.values():
+            if tool in self._tools_having_tc:
+                subtree.extend(
+                    self._collect_toolchanger_subtree(self._tools_having_tc[tool])
+                )
+        return subtree
+
+    def deselect_all_tools(
+        self,
+        tool: typing.Optional["kmb_tool.KambiumTool"] = None,
+        toolchanger: typing.Optional["kmb_toolchanger.KambiumToolchanger"] = None,
+    ):
+        deselectable_states = (
+            self.StateType.SELECTED,
+            self.StateType.ACTIVE,
+            self.StateType.ENGAGED,
+        )
+
+        if tool is not None and toolchanger is not None:
             raise self.printer.command_error(
-                "Unknown tool is active and can't be deselected."
+                "Can't specify both tool and toolchanger to deselect_all_tools."
             )
 
-        for tc in self.all_toolchangers.values():
+        if tool is not None:
+            if tool in self.INVALID_TOOLS:
+                raise self.printer.command_error(
+                    f"Tool {tool.name} can't be deselected."
+                )
+            if tool in self._tools_having_tc:
+                self.deselect_all_tools(toolchanger=self._tools_having_tc[tool])
+            if tool.state not in deselectable_states:
+                self.log.info(
+                    f"Tool {tool.name} is in state {tool.state} and not selected."
+                )
+                return
+            try:
+                tool.deselect()
+            except Exception as e:
+                raise Exception(f"Failed to deselect tool {tool.name}: {e}") from e
+            return
+
+        if toolchanger is None:
+            if self.active_tool == self.TOOL_UNKNOWN:
+                raise self.printer.command_error(
+                    "Unknown tool is active and can't be deselected."
+                )
+            target_tcs = list(self.all_toolchangers.values())
+        else:
+            if (
+                toolchanger.is_primary_platform()
+                and self.active_tool == self.TOOL_UNKNOWN
+            ):
+                raise self.printer.command_error(
+                    "Unknown tool is active and can't be deselected."
+                )
+            target_tcs = self._collect_toolchanger_subtree(toolchanger)
+
+        for tc in target_tcs:
             if (
                 tc.selected_tool == self.TOOL_UNKNOWN
                 and tc.state == self.StateType.SELECTED
@@ -849,23 +918,19 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
                     + "and can't be deselected."
                 )
 
-        if self.active_tool != self.TOOL_NONE:
+        if toolchanger is None and self.active_tool != self.TOOL_NONE:
             self.active_tool.deselect()
 
         try:
-            # Traverse all tools and deselect them from the deepest towards the top.
-            def deselect(tool: "kmb_tool.KambiumTool"):
+            # Traverse tools and deselect them from the deepest towards the top.
+            def deselect(t: "kmb_tool.KambiumTool"):
                 if (
-                    tool not in self.INVALID_TOOLS
-                    and tool.state in (
-                        self.StateType.SELECTED,
-                        self.StateType.ACTIVE,
-                        self.StateType.ENGAGED,
-                    )
+                    t not in self.INVALID_TOOLS
+                    and t.state in deselectable_states
                 ):
-                    tool.deselect()
+                    t.deselect()
 
-            self.traverse_tools_from_deepest(deselect)
+            self.traverse_tools_from_deepest(deselect, toolchanger=toolchanger)
         except Exception as e:
             raise Exception("Failed to deselect all tools: %s" % str(e)) from e
 
@@ -1519,7 +1584,11 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
             roots.insert(0, self.default_toolchanger)
         return roots
 
-    def traverse_tools_from_deepest(self, func):
+    def traverse_tools_from_deepest(
+        self,
+        func,
+        toolchanger: typing.Optional["kmb_toolchanger.KambiumToolchanger"] = None,
+    ):
         def _get_nested_tools(self: Kambium, toolchanger: "kmb_toolchanger.KambiumToolchanger"):
             nested_tools = []
             for tool in toolchanger.tools.values():
@@ -1537,7 +1606,8 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
             else:
                 func(item)
 
-        for root_tc in self.get_root_toolchangers():
+        roots = [toolchanger] if toolchanger is not None else self.get_root_toolchangers()
+        for root_tc in roots:
             nested_tools = _get_nested_tools(self, root_tc)
             _recursive_traverse_tools(self, nested_tools, func)
 

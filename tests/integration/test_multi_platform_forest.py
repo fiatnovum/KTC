@@ -259,6 +259,56 @@ class TestMultiPlatformForest(KambiumTestCase):
         self.assertEqual(bed_tc.selected_tool, kambium.TOOL_NONE)
         self.assertEqual(bed_tc.active_tool, kambium.TOOL_NONE)
 
+    def test_deselect_all_scoped_to_toolchanger(self) -> None:
+        """KMB_DESELECT_ALL TOOLCHANGER=<name> only deselects that platform."""
+        kambium, head_tc, bed_tc, t0, t1, plate_a, plate_b, _, _ = self._build_forest(
+            head_persisted="tool_none",
+            bed_persisted="tool_none",
+        )
+
+        t0.select(final_selected=True)
+        plate_a.select(final_selected=True)
+
+        # Deselect only secondary root platform
+        self.harness.run_gcode("KMB_DESELECT_ALL TOOLCHANGER=bed_tc")
+        self.assertEqual(bed_tc.selected_tool, kambium.TOOL_NONE)
+        self.assertEqual(bed_tc.active_tool, kambium.TOOL_NONE)
+        self.assertEqual(head_tc.selected_tool, t0)
+        self.assertEqual(kambium.active_tool, t0)
+
+        # Re-select plate_a, then deselect only primary root platform
+        plate_a.select(final_selected=True)
+        self.harness.run_gcode("KMB_DESELECT_ALL TOOLCHANGER=head_tc")
+        self.assertEqual(head_tc.selected_tool, kambium.TOOL_NONE)
+        self.assertEqual(kambium.active_tool, kambium.TOOL_NONE)
+        self.assertEqual(bed_tc.selected_tool, plate_a)
+        self.assertEqual(bed_tc.active_tool, plate_a)
+
+    def test_deselect_all_scoped_by_tool_in_multi_platform_forest(self) -> None:
+        """KMB_DESELECT_ALL TOOL=<name> targets only that tool (and its children)."""
+        kambium, head_tc, bed_tc, t0, t1, plate_a, plate_b, _, _ = self._build_forest(
+            head_persisted="tool_none",
+            bed_persisted="tool_none",
+        )
+
+        t0.select(final_selected=True)
+        plate_a.select(final_selected=True)
+
+        # KMB_DESELECT_ALL TOOL=plate_a leaves head_tc untouched
+        self.harness.run_gcode("KMB_DESELECT_ALL TOOL=plate_a")
+        self.assertEqual(bed_tc.selected_tool, kambium.TOOL_NONE)
+        self.assertEqual(bed_tc.active_tool, kambium.TOOL_NONE)
+        self.assertEqual(head_tc.selected_tool, t0)
+        self.assertEqual(kambium.active_tool, t0)
+
+        # Does not fail if head_tc is in UNKNOWN state while deselecting bed_tc
+        plate_a.select(final_selected=True)
+        head_tc.selected_tool = kambium.TOOL_UNKNOWN
+        head_tc.state = kambium.StateType.SELECTED
+        kambium.active_tool = kambium.TOOL_UNKNOWN
+        self.harness.run_gcode("KMB_DESELECT_ALL TOOLCHANGER=bed_tc")
+        self.assertEqual(bed_tc.selected_tool, kambium.TOOL_NONE)
+
     def test_safety_mount_dismount_unlock_guard_kmb_active_tool(self) -> None:
         """Safety events on secondary platform never overwrite kmb.active_tool."""
         kambium, head_tc, bed_tc, t0, t1, plate_a, plate_b, _, _ = self._build_forest(

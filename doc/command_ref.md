@@ -6,7 +6,7 @@
   | `KMB_TOOLCHANGER_ENGAGE [TOOLCHANGER=<name>] [DISREGARD_ENGAGED=<0\|1>]` | Engage or lock the tool. |
   | `KMB_TOOLCHANGER_DISENGAGE [TOOLCHANGER=<name>] [DISREGARD_DISENGAGED=<0\|1>]` | Disengage or unlock from the tool. |
   | `KMB_T<index>` | Select the tool with number. |
-  | `KMB_DESELECT_ALL` | Recursivley deselects all tools. |
+  | `KMB_DESELECT_ALL [TOOL=<name> \| T=<index> \| TOOLCHANGER=<name>]` | Recursively deselects all tools across all root toolchangers, or only within the specified tool or toolchanger scope. |
   | `KMB_TOOL_SET_TEMPERATURE [TOOL=<name> \| T=<index>] [ACTV_TMP=<temperature>] [STDB_TMP=<temperature>] [CHNG_STATE=<0\|1\|2>\|<OFF\|STANDBY\|ACTIVE>] [STDB_TIMEOUT=<seconds>] [SHTDWN_TIMEOUT=<seconds>]` | Change temperature settings for active or specified tool. |
   | `KMB_SET_AND_SAVE_PARTFAN_SPEED [TOOL=<name> \| T=<index>] [S=<value>]` | Set the part cooling fan speed for the active or specified tool. If no speed value is specified, the fan will run at full speed by default. |
   | `KMB_TEMPERATURE_WAIT_WITH_TOLERANCE [TOOL=<name> \| T=<index>] [TOLERANCE=<0-9>]` | Waits for the specified tool or heater's temperature to reach its target temperature with a set tolerance. The default tolerance is 1°C. If no tool or heater is specified, it waits for all temperatures to reach their target temperatures. |
