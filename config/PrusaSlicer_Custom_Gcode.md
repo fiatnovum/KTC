@@ -5,7 +5,7 @@ Start G-code:
  - I don't heat the tools before actually using them so I don't degrade filament.
  - Using e3d Revo the heatup times for the tools are verry fast.
 ```
-KTCC_INIT_PRINT_STATS
+KMB_RESET_PRINT_STATS
 
 ; Heat the bed first
 M140 S[first_layer_bed_temperature]
@@ -33,7 +33,7 @@ G0 Z20  		; move bed down another 30mm
 G90 		; absolute moves
 G0 X1 Y1 F30000	; Move toolhead out of the way
 SAVE_POSITION         ; Reset saved position.
-KTCC_DUMP_PRINT_STATS ; Print statistics to console.
+KMB_PRINT_STATS_REPORT ; Print statistics to console.
 ```
 
 ToolChange G-code
