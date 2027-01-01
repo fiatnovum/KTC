@@ -29,7 +29,6 @@
   | ------- | ----------- |
   | `KMB_TOOL_LOCATE_SENSOR [AXIS=ALL\|X\|Y\|Z] [X=1] [Y=1] [Z=1] [PROBE_SPEED=<speed>] [SAMPLES=<count>] [SAMPLE_RETRACT_DIST=<dist>] [SAMPLES_TOLERANCE=<tol>] [SAMPLES_TOLERANCE_RETRIES=<retries>] [SAMPLES_RESULT=<median\|average>] [LIFT_SPEED=<speed>]` | Locate reference pin coordinate using reference tool (T0). Supports specifying individual axes or omitting to probe all. |
   | `KMB_TOOL_CALIBRATE_OFFSET [AXIS=ALL\|X\|Y\|Z] [X=1] [Y=1] [Z=1] [SAVE=0\|1] [APPLY=0\|1] [PROBE_SPEED=<speed>] [SAMPLES=<count>] [SAMPLE_RETRACT_DIST=<dist>] [SAMPLES_TOLERANCE=<tol>] [SAMPLES_TOLERANCE_RETRIES=<retries>] [SAMPLES_RESULT=<median\|average>] [LIFT_SPEED=<speed>]` | Calibrate tool offset relative to reference sensor location for specified axes (or all axes if unspecified). Pass `SAVE=1` to persist offset in one step, and `APPLY=1` to immediately apply it to the internal `move_transform`. |
-  | `KMB_TOOL_CALIBRATE_SAVE [TOOL=<name>] [T=<index>] [AXIS=ALL\|X\|Y\|Z] [X=1] [Y=1] [Z=1] [APPLY=0\|1] [SECTION=<name> ATTRIBUTE=<attr>] [MACRO=<name> VARIABLE=<var>] [VALUE=<format>]` | Save calibrated tool offset directly to Kambium tool object and persistent storage. Automatically updates only the probed axes (or specified axes). Pass `APPLY=1` to immediately apply it to the internal `move_transform`. Falls back to config/macro variables if `SECTION` or `MACRO` is provided. (`TOOL=global` has been removed.) |
   | `KMB_TOOL_CALIBRATE_QUERY` | Query current trigger state of the calibration probe. |
 
   <br>

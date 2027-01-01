@@ -346,7 +346,7 @@ The log and persistence modules require no configuration when using the defaults
 Configures automated multi-tool nozzle offset calibration using a physical contact probe switch (e.g. sexbolt, 3-axis switch, or nudge probe).
 
 > [!NOTE]
-> Offsets calibrated with `KMB_TOOL_CALIBRATE_OFFSET` / `KMB_TOOL_CALIBRATE_SAVE` are saved directly to Kambium runtime objects and persistent variables (`<config_dir>/kambium_variables.cfg`) without requiring firmware restarts.
+> Offsets calibrated with `KMB_TOOL_CALIBRATE_OFFSET SAVE=1` are saved directly to Kambium runtime objects and persistent variables (`<config_dir>/kambium_variables.cfg`) without requiring firmware restarts.
 
 ```ini
 [kmb_tools_calibrate]

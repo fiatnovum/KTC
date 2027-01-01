@@ -137,7 +137,6 @@ class KambiumToolsCalibrate(KambiumBaseClass, KambiumConstantsClass):
         handlers = [
             "KMB_TOOL_LOCATE_SENSOR",
             "KMB_TOOL_CALIBRATE_OFFSET",
-            "KMB_TOOL_CALIBRATE_SAVE",
             "KMB_TOOL_CALIBRATE_QUERY",
         ]
         for cmd in handlers:
@@ -454,23 +453,13 @@ class KambiumToolsCalibrate(KambiumBaseClass, KambiumConstantsClass):
         if save_param is not None and self.parse_bool(save_param):
             self.save_tool_offset(gcmd)
 
-    cmd_KMB_TOOL_CALIBRATE_SAVE_help = (
-        "Save tool offset calibration to Kambium persistent storage or config."
-        + "\n [TOOL: Tool name] or [T: Tool number]"
-        + "\n [AXIS=ALL|X|Y|Z] or [X=1] [Y=1] [Z=1]"
-        + "\n [APPLY=0|1]"
-        + "\n [SECTION: Config section] [ATTRIBUTE: Config attribute]"
-        + "\n [MACRO: Macro name] [VARIABLE: Macro variable]"
-    )
-
-    def cmd_KMB_TOOL_CALIBRATE_SAVE(self, gcmd: "gcode.GCodeCommand"):
-        self.save_tool_offset(gcmd)
-
     def save_tool_offset(self, gcmd: "gcode.GCodeCommand"):
         if not self.last_result:
             raise gcmd.error(
                 "No offset result, please run KMB_TOOL_CALIBRATE_OFFSET first"
             )
+        if self.kambium is None:
+            raise gcmd.error("Kambium core is not loaded.")
 
         save_x, save_y, save_z = self._parse_axes(gcmd, default_all=False)
         if not (save_x or save_y or save_z):
@@ -480,53 +469,41 @@ class KambiumToolsCalibrate(KambiumBaseClass, KambiumConstantsClass):
                 else (True, True, True)
             )
 
-        # Legacy configfile.set support
-        if gcmd.get("SECTION", None):
-            section_name = gcmd.get("SECTION")
-            param_name = gcmd.get("ATTRIBUTE")
-            template = gcmd.get("VALUE", "{x:0.6f}, {y:0.6f}, {z:0.6f}")
-            value = template.format(
-                x=self.last_result.x, y=self.last_result.y, z=self.last_result.z
+        tool_param = gcmd.get("TOOL", None)
+        if tool_param is not None and tool_param.strip().lower() == "global":
+            raise gcmd.error(
+                "TOOL=global has been removed; global_offset is now computed from active offset groups. "
+                "Save offsets to a tool or toolchanger instead."
             )
-            configfile = self.printer.lookup_object("configfile")
-            configfile.set(section_name, param_name, value)
-            self.gcode.respond_info(
-                f"Saved offset to config [{section_name}] {param_name} = {value}"
-            )
-            return
 
-        # Legacy gcode macro variable support
-        if gcmd.get("MACRO", None):
-            macro_name = gcmd.get("MACRO")
-            variable_name = gcmd.get("VARIABLE")
-            template = gcmd.get("VALUE", "({x:0.6f}, {y:0.6f}, {z:0.6f})")
-            value = template.format(
-                x=self.last_result.x, y=self.last_result.y, z=self.last_result.z
-            )
-            self.gcode.run_script_from_command(
-                f'SET_GCODE_VARIABLE MACRO="{macro_name}" VARIABLE="{variable_name}" VALUE="{value}"'
-            )
-            self.gcode.respond_info(
-                f"Saved offset to macro variable [{macro_name}] {variable_name} = {value}"
-            )
-            return
+        tc_param = gcmd.get("TOOLCHANGER", None)
+        t_param = gcmd.get("T", None)
+        params = []
+        if tc_param is not None:
+            params.append(f"TOOLCHANGER={tc_param}")
+        if tool_param is not None:
+            params.append(f"TOOL={tool_param}")
+        elif t_param is not None:
+            params.append(f"T={t_param}")
 
-        # Kambium native persistence & tool model integration
-        if self.kambium is not None:
-            tool_param = gcmd.get("TOOL", None)
-            if tool_param is not None and tool_param.strip().lower() == "global":
-                raise gcmd.error(
-                    "TOOL=global has been removed; global_offset is now computed from active offset groups. "
-                    "Save offsets to a tool or toolchanger instead."
-                )
+        if save_x:
+            params.append(f"X={round(self.last_result.x, 6)}")
+        if save_y:
+            params.append(f"Y={round(self.last_result.y, 6)}")
+        if save_z:
+            params.append(f"Z={round(self.last_result.z, 6)}")
 
-            # Resolve target tool
-            target_tool: typing.Optional["kmb_tool.KambiumTool"] = None
-            if tool_param is not None or gcmd.get("T", None) is not None:
+        apply_param = gcmd.get("APPLY", None)
+        if apply_param is not None and self.parse_bool(str(apply_param)):
+            params.append("APPLY=1")
+
+        # Validate/record target tool name when not saving to a toolchanger directly
+        target_tool = None
+        if tc_param is None or tool_param is not None or t_param is not None:
+            if tool_param is not None or t_param is not None:
                 target_tool = self.kambium.get_tool_from_gcmd(gcmd)
             else:
                 target_tool = self.kambium.active_tool
-
             if (
                 target_tool is None
                 or target_tool == self.TOOL_UNKNOWN
@@ -537,38 +514,10 @@ class KambiumToolsCalibrate(KambiumBaseClass, KambiumConstantsClass):
                     "Specify TOOL=<name> or T=<number>."
                 )
 
-            new_offset = (
-                list(target_tool.offset)
-                if target_tool.offset is not None
-                else [0.0, 0.0, 0.0]
-            )
-            if save_x:
-                new_offset[0] = round(self.last_result.x, 6)
-            if save_y:
-                new_offset[1] = round(self.last_result.y, 6)
-            if save_z:
-                new_offset[2] = round(self.last_result.z, 6)
-
-            target_tool.set_offset(new_offset)
+        cmd = "KMB_TOOL_OFFSET_SAVE " + " ".join(params)
+        self.gcode.run_script_from_command(cmd)
+        if target_tool is not None:
             self.last_calibrated_tool = target_tool.name
-            msg = f"Kambium Tool {target_tool.name} offset set to: {target_tool.offset}"
-            self.log_always(msg)
-            apply_param = gcmd.get("APPLY", None)
-            if apply_param is not None and self.parse_bool(str(apply_param)):
-                if not self.kambium.offset_transform.installed:
-                    self.log_always(
-                        "Cannot apply offset: apply_tool_offset is not enabled."
-                    )
-                else:
-                    self.kambium.sync_tool_offset()
-                    self.log_always(
-                        f"Applied offset: {self.kambium.offset_transform.active_offset}"
-                    )
-            return
-
-        raise gcmd.error(
-            "Kambium core is not loaded and no SECTION or MACRO parameter was specified."
-        )
 
     cmd_KMB_TOOL_CALIBRATE_QUERY_help = (
         "Return the state of calibration probe"

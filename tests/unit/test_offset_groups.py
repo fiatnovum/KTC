@@ -232,7 +232,7 @@ class TestOffsetGroupsAndMigration(KambiumTestCase):
         cal.last_probed_axes = (True, True, True)
 
         gcmd = GCodeCommand(
-            "KMB_TOOL_CALIBRATE_SAVE",
+            "KMB_TOOL_CALIBRATE_OFFSET",
             {"TOOL": "global"},
             self.harness.printer.gcode,
         )
