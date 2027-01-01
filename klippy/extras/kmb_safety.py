@@ -384,7 +384,7 @@ class KambiumSafety:
                 else:
                     msg = f"Kambium SAFETY: Tool '{tool_name}' manually dismounted from '{self.toolchanger.name}'."
                 if self.toolchanger.log:
-                    self.toolchanger.log.always(msg)
+                    self.toolchanger.log.info(msg)
                 else:
                     self.printer.lookup_object("gcode").respond_info(msg)
 
@@ -398,7 +398,7 @@ class KambiumSafety:
             if self._drop_timer is not None:
                 self._cancel_pending_drop()
                 if self.toolchanger.log:
-                    self.toolchanger.log.info(
+                    self.toolchanger.log.debug(
                         f"Kambium SAFETY: Tool presence reasserted within debounce window ({self.toolchanger.name}); transient drop cancelled."
                     )
                 if getattr(self, "_mounted_by_machine", False) or tc_state == self.toolchanger.StateType.ENGAGED:
@@ -458,7 +458,7 @@ class KambiumSafety:
 
                 msg = f"Kambium SAFETY: Tool '{tool_name}' manually mounted on '{self.toolchanger.name}'."
                 if self.toolchanger.log:
-                    self.toolchanger.log.always(msg)
+                    self.toolchanger.log.info(msg)
                 else:
                     self.printer.lookup_object("gcode").respond_info(msg)
 
@@ -931,7 +931,7 @@ class KambiumSafety:
                 t.state = self.toolchanger.StateType.READY
 
         if self.toolchanger.log:
-            self.toolchanger.log.always(msg)
+            self.toolchanger.log.info(msg)
         else:
             self.printer.lookup_object("gcode").respond_info(msg)
 
@@ -1001,7 +1001,8 @@ class KambiumSafety:
             msg = f"Kambium SAFETY: Error running safety callback: {e}"
             if self.toolchanger.log:
                 self.toolchanger.log.always(msg)
-            self.printer.lookup_object("gcode").respond_info(msg)
+            else:
+                self.printer.lookup_object("gcode").respond_info(msg)
 
 
 def _resolve_target_toolchanger(kambium: "kmb.Kambium", gcmd):

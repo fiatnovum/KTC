@@ -202,7 +202,7 @@ class KambiumToolsCalibrate(KambiumBaseClass, KambiumConstantsClass):
     def _log_repeatability_stats(self):
         for direction, stats in self.probe_multi_axis.last_probe_stats.items():
             if stats.get("samples", 0) > 1:
-                self.log_always(
+                self.log_debug(
                     "Kambium Tools Calibrate: Probe repeatability (%s) - range: %.6f, stddev: %.6f, min: %.6f, max: %.6f (samples: %d)"
                     % (
                         direction,

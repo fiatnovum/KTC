@@ -130,11 +130,11 @@ class KambiumLog:
 
     def _handle_ready(self):
         """Handle the ready event. This is called when the printer is ready to receive commands."""
-        self.always("Kambium Log Ready")
+        self.debug("Kambium Log Ready")
 
     def _handle_disconnect(self):
         """Handle the disconnect event. This is called when the printer disconnects from Klipper."""
-        self.always("Klipper disconnected! Closing Kambium log.")
+        self.debug("Klipper disconnected! Closing Kambium log.")
         if self.queue_listener:
             self.queue_listener.stop()
 

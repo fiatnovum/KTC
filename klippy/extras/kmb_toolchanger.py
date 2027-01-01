@@ -232,7 +232,7 @@ class KambiumToolchanger(KambiumBaseChangerClass, KambiumConstantsClass):
                 return
 
             if not disregard_engaged and self.state >= self.StateType.ENGAGED:
-                self.log.always(
+                self.log.info(
                     "kmb_toolchanger %s is already engaged with tool %s."
                     % (self.name, self.selected_tool.name)
                     + " DISREGARD_ENGAGED is not set. No action taken."
@@ -279,7 +279,7 @@ class KambiumToolchanger(KambiumBaseChangerClass, KambiumConstantsClass):
                 return
 
             if not disregard_disengaged and self.state == self.StateType.READY:
-                self.log.always(
+                self.log.info(
                     "kmb_toolchanger %s is already disengaged with tool %s."
                     % (self.name, self.selected_tool.name)
                     + " DISREGARD_DISENGAGED is not set. No action taken."

@@ -141,7 +141,7 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
 
     def select(self, final_selected=False):
         try:
-            self.log.always("Kambium Tool %s Selecting." % self.name)
+            self.log.info("Kambium Tool %s Selecting." % self.name)
             root_tc = self.get_root_toolchanger()
             is_primary = self.toolchanger.is_primary_platform() if self.toolchanger else True
             if is_primary:

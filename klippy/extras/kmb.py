@@ -868,7 +868,7 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
         if watch_drop_during_wait and safety is not None:
             safety.reset_wait_drop_watch()
 
-        self.log.always(
+        self.log.info(
             f"Waiting for heater {heater_name} to reach {target_temp}"
             + f" with a tolerance of {tolerance}."
         )
@@ -904,7 +904,7 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
                 status = heater_obj.get_status(curtime)
                 target_temp = float(status["target"])
                 if target_temp <= LOWEST_ALLOWED_TEMPERATURE_TO_WAIT_FOR:
-                    self.log.always(
+                    self.log.info(
                         f"Wait for heater {heater_name} ended because target temperature was lowered to {target_temp}."
                     )
                     return
@@ -924,7 +924,7 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
             if watch_drop_during_wait and safety is not None:
                 safety.reset_wait_drop_watch()
 
-        self.log.always("Wait for heater " + heater_name + " complete.")
+        self.log.info("Wait for heater " + heater_name + " complete.")
 
     cmd_KMB_TOOL_SET_TEMPERATURE_help = (
         "[TOOL=<name> | T=<index>] [ACTV_TMP=<temperature>] [STDB_TMP=<temperature>]"
@@ -973,7 +973,7 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
             )
 
             if len(self.all_tools[tool.name].extruder.heaters) < 1:
-                self.log.always(f"T{tool.name} has no heaters! Nothing to do.")
+                self.log.debug(f"T{tool.name} has no heaters! Nothing to do.")
                 return
 
             set_heater_cmd = {}
@@ -1437,7 +1437,7 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
     def cmd_KMB_DEBUG_TOOLS(
         self, gcmd
     ):  # pylint: disable=invalid-name, unused-argument
-        self.log.always("Kambium Debugging Heaters:")
+        self.log.always("Kambium Debugging Tools:")
         for tool in self.all_tools.values():
             if tool in self.INVALID_TOOLS:
                 continue
