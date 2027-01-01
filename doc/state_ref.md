@@ -4,6 +4,8 @@
   - `apply_tool_offset` - `True` if internal `move_transform` offset application is enabled on `[kmb]` or any toolchanger/tool.
   - `applied_offset` - Current `[X, Y, Z]` offset actively applied by Kambium's internal `move_transform`.
   - `offset_groups` - Dict of active offset groups mapping group name to `{toolchanger, active_tool, offset_axes, offset}`.
+  - `probe_offset_tool` - Name of the tool configured with `sync_probe_offsets: True`, or `""` if none.
+  - `synced_probe_offsets` - `[x_offset, y_offset, z_offset]` currently supplied to Klipper's `[probe]` in Klipper's sign convention (`(-kx, -ky, +kz)`), or `None` if probe sync is disabled.
   - `root_toolchangers` - List of root toolchanger names (with `default_toolchanger` first).
   - `active_tool` - Name of the active tool. Special names are: 'tool_unknown' and 'tool_none'. 
   - `active_tool_n` - Tool Number if any of the active tool. Special numbers are: -2 for 'tool_unknown' and -1 for 'tool_none'. 
@@ -27,6 +29,8 @@
   - `fans` - List of fans this tool has.
   - `offset` - Tool's local offset as `[X, Y, Z]` relative to its immediate parent toolchanger.
   - `effective_offset` - Bottom-up sum of this tool's local `offset` plus its child toolchanger's `effective_offset` (if any). Does not include parent masks, groups, or roots; use `toolchanger.effective_offset` or `kmb.global_offset` for masked/combined offsets.
+  - `sync_probe_offsets` - `True` if this tool's full chain offset is synced to Klipper's `[probe]` object.
+  - `probe_trigger_offset` - Optional `[X, Y, Z]` offset added to the probe tool's chain offset before mapping to Klipper `[probe]` offsets.
   - `heater_active_temp` - Temperature to set when in active mode.
   - `heater_standby_temp` - Temperature to set when in standby mode.
   - `heater_active_to_standby_delay` - Time in seconds from setting temperature to standby that the temperature actualy changes. Use 0.1 to change imediatley to standby temperature.

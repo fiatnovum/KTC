@@ -302,6 +302,37 @@ Requires one kmb_tool section for each tool to be used. Only the section name is
 #   The name of the toolchanger when using layered toolchangers.
 #   Defauts to the 'default_toolchanger' of kambium.
 
+#sync_probe_offsets = False
+#   Opt-in binding (at most one [kmb_tool] may set this to True).
+#   When True, this tool's full chain offset (plus optional probe_trigger_offset,
+#   measured relative to a common reference such as Nudge) is dynamically supplied
+#   to Klipper's [probe] (or [bltouch]) get_offsets() at runtime so
+#   BED_MESH_CALIBRATE, QGL, and Z_TILT use the calibrated offsets without
+#   copying them into printer.cfg.
+#   Sign/frame mapping from Kambium offset [kx, ky, kz] to Klipper [probe]:
+#     x_offset = -kx   (probe_x - nozzle_x)
+#     y_offset = -ky   (probe_y - nozzle_y)
+#     z_offset = +kz   (bed-to-nozzle distance when the probe triggers)
+#   Updates automatically at klippy:ready and whenever KMB_TOOL_OFFSET_SAVE
+#   modifies the probe tool or any toolchanger in its chain.
+#
+#probe_trigger_offset = 0.0, 0.0, 0.0
+#   Optional constant offset added to the probe tool's chain offset (in
+#   Kambium's frame) before mapping to Klipper [probe]/[bltouch] offsets.
+#   Accepts either a single float (Z only) or 3 comma-separated floats (X, Y, Z).
+#   Useful for deployable probes (e.g. BLTouch) calibrated retracted on Nudge
+#   so probe_tool.offset stays pure at the shared reference origin:
+#     [kmb_tool probe]
+#     sync_probe_offsets: True
+#     probe_trigger_offset: 4.57875
+#   Resulting Klipper z_offset:
+#     toolchanger_0.offset[2] + probe.offset[2] + 4.57875
+#
+#   Additive Z note across offset_groups:
+#   Keep bedplate Z calculations reading this probe tool's offset directly
+#   from Kambium so all offsets share one reference origin. When multiple
+#   offset_groups sum on Z (e.g. a head group + bed group), verify the sign
+#   of each group's Z offset so they combine rather than cancel out.
 ```
 
 ## ![#f98b00](/doc/f98b00.png) ![#fe3263](/doc/fe3263.png) ![#0fefa9](/doc/0fefa9.png) ![#085afe](/doc/085afe.png) Log and persistence

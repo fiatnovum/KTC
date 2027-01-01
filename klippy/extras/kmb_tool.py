@@ -62,6 +62,36 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
                 self.printer.load_object(config, "kmb_toolchanger " + toolchanger_name),
             )
 
+        ##### Probe Offset Sync #####
+        # Opt-in binding: when True, this tool's chain offset is supplied to Klipper's [probe].
+        self.sync_probe_offsets: bool = bool(
+            config.getboolean("sync_probe_offsets", False)
+        )
+        # Optional constant trigger offset (e.g. retracted-to-trigger distance for deployable probes).
+        # Accepts a single float (Z) or 3 comma-separated floats (X, Y, Z) in Kambium's frame.
+        raw_trigger_offset = config.get("probe_trigger_offset", None)
+        if raw_trigger_offset is None or str(raw_trigger_offset).strip() == "":
+            self.probe_trigger_offset: list[float] = [0.0, 0.0, 0.0]
+        else:
+            try:
+                parts = [
+                    float(x)
+                    for x in str(raw_trigger_offset).replace(" ", "").split(",")
+                    if x != ""
+                ]
+                if len(parts) == 1:
+                    self.probe_trigger_offset = [0.0, 0.0, parts[0]]
+                elif len(parts) == 3:
+                    self.probe_trigger_offset = parts
+                else:
+                    raise ValueError(
+                        "probe_trigger_offset must be a single float (Z) or 3 comma-separated floats (X, Y, Z)."
+                    )
+            except Exception as e:
+                raise config.error(
+                    f"Invalid probe_trigger_offset for {config.get_name()}: {e}"
+                ) from e
+
         # Extended tool safety sensors (per-toolhead)
         # Must register with buttons during __init__ before MCU connects and builds config
         if self.tool_present_pin:
@@ -480,6 +510,8 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
             "fans": self.fans,
             "offset": local_offset,
             "effective_offset": self.effective_offset,
+            "sync_probe_offsets": bool(self.sync_probe_offsets),
+            "probe_trigger_offset": list(self.probe_trigger_offset),
             "heater_names": [heater.name for heater in self.extruder.heaters],
             "heater_state": self.extruder.state,
             "heater_active_temp": self.extruder.active_temp,

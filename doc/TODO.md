@@ -100,11 +100,11 @@ Gated behind `apply_tool_offset: False` (default `False` for migration safety, i
 ### Phase 5D: `[probe]` Offset Sync & Calibration Macro Hooks
 Independent add-on; does not block Phases 5A–5C:
 
-- [ ] **Kambium-to-`[probe]` offset sync** — Add an opt-in binding (e.g., `sync_probe_offsets` / `probe_offset_tool`) so a calibrated probe tool's `kmb_tool.offset` (measured relative to a common reference like Nudge) is automatically supplied to Klipper's `[probe]` `get_offsets()` at runtime:
+- [x] **Kambium-to-`[probe]` offset sync** — Add an opt-in binding ( `sync_probe_offsets`) so a calibrated probe tool's `kmb_tool.offset` (measured relative to a common reference like Nudge) is automatically supplied to Klipper's `[probe]` `get_offsets()` at runtime:
   - Eliminates manually copying calibrated probe offsets from Kambium into `[probe]` in `printer.cfg` for `BED_MESH_CALIBRATE`, `QGL`, and `Z_TILT`.
   - Document and apply the explicit sign/frame mapping between Kambium's reference offset and Klipper's `[probe]` `x_offset` / `y_offset` / `z_offset` convention.
   - Keep bedplate Z calculation reading `probe_tool.offset` directly from Kambium so all offsets share one reference origin.
-- [ ] **Expose inheritable calibration macros** — Let the user decide how to probe and calculate offsets per system (documenting sign convention so additive Z offsets across groups don't cancel out).
+- [x] Let the user decide how to probe and calculate offsets per system (documenting sign convention so additive Z offsets across groups don't cancel out). An example existing user workaround for Z offset of a bltouch: toolchanger_0(29.542708 from nudge) + probe_offset(10.837292 from tc0) + params_probe_extend_offset(4.57875 from trigger to retracted state that was probed by tools calibrate) + bed_offset(-3.9270840061268117 from nudge)
 
 ---
 

@@ -101,6 +101,9 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
         self._saved_position = [None, None, None]
         self._activation_seq: int = 0
         self.offset_transform = kmb_offset.KambiumOffsetTransform(self.printer, self)
+        self.probe_offset_tool: typing.Optional["kmb_tool.KambiumTool"] = None
+        self._probe_object: typing.Any = None
+        self._orig_probe_get_offsets: typing.Any = None
 
         self.tools_calibrate: typing.Optional["kmb_tools_calibrate.KambiumToolsCalibrate"] = None
 
@@ -191,6 +194,10 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
         if self.uses_internal_tool_offset():
             self.offset_transform.install()
             self.sync_tool_offset()
+
+        # Bind calibrated probe tool offset to Klipper's [probe] object if configured.
+        if self.probe_offset_tool is not None:
+            self.install_probe_offset_sync()
 
         # Check extended tool safety on reboot across all toolchangers
         for tc in self.all_toolchangers.values():
@@ -297,6 +304,15 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
                         "Tool number %d is already used by tool %s."
                         % (tool.number, self.all_tools_by_number[tool.number].name)
                     )
+
+            if getattr(tool, "sync_probe_offsets", False):
+                if self.probe_offset_tool is not None:
+                    raise self.config.error(
+                        "Only one tool may enable sync_probe_offsets "
+                        "(already set on '%s', also set on '%s')."
+                        % (self.probe_offset_tool.name, tool.name)
+                    )
+                self.probe_offset_tool = tool
 
         for tc in self.all_toolchangers.values():
             if tc.parent_tool is not None:
@@ -414,6 +430,107 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
         if node is None or node in self.INVALID_TOOLS:
             return [0.0, 0.0, 0.0]
         return list(node.effective_offset)
+
+    def get_chain_offset_for_tool(
+        self, tool: typing.Optional[KambiumBaseToolClass]
+    ) -> list[float]:
+        """Compute the full chain offset from root toolchanger down to tool,
+        applying each toolchanger's offset_axes mask along the way.
+        Independent of which tool is currently selected."""
+        if tool is None or tool in self.INVALID_TOOLS:
+            return [0.0, 0.0, 0.0]
+        total = [0.0, 0.0, 0.0]
+        node: typing.Optional[KambiumBaseToolClass] = tool
+        visited: set[int] = set()
+        while node is not None and node not in self.INVALID_TOOLS:
+            if id(node) in visited:
+                raise ValueError(f"Cycle detected in tool hierarchy at '{node.name}'.")
+            visited.add(id(node))
+            node_off = node.offset if node.offset is not None else [0.0, 0.0, 0.0]
+            total = [total[i] + float(node_off[i]) for i in range(3)]
+            tc = node.toolchanger
+            if tc is None:
+                break
+            tc_off = tc.offset if tc.offset is not None else [0.0, 0.0, 0.0]
+            total = [total[i] + float(tc_off[i]) for i in range(3)]
+            total = self.mask_offset_to_axes(total, getattr(tc, "offset_axes", "XYZ"))
+            node = tc.parent_tool
+        return [round(v, 6) + 0.0 for v in total]
+
+    @staticmethod
+    def kambium_offset_to_probe_offsets(
+        offset: list[float],
+    ) -> tuple[float, float, float]:
+        """Map a Kambium reference offset [kx, ky, kz] into Klipper [probe]
+        (x_offset, y_offset, z_offset) convention:
+          x_offset = -kx   (probe_x - nozzle_x)
+          y_offset = -ky   (probe_y - nozzle_y)
+          z_offset = +kz   (bed-to-nozzle distance when probe triggers)
+        """
+        return (
+            round(-float(offset[0]), 6) + 0.0,
+            round(-float(offset[1]), 6) + 0.0,
+            round(float(offset[2]), 6) + 0.0,
+        )
+
+    def get_synced_probe_offsets(self) -> tuple[float, float, float]:
+        """Return the configured probe tool's offsets in Klipper [probe] convention."""
+        if self.probe_offset_tool is None:
+            if callable(self._orig_probe_get_offsets):
+                return tuple(self._orig_probe_get_offsets())  # type: ignore
+            return (0.0, 0.0, 0.0)
+        chain_offset = self.get_chain_offset_for_tool(self.probe_offset_tool)
+        trig = getattr(self.probe_offset_tool, "probe_trigger_offset", None)
+        if trig:
+            chain_offset = [
+                round(float(chain_offset[i]) + float(trig[i]), 6) + 0.0
+                for i in range(3)
+            ]
+        return self.kambium_offset_to_probe_offsets(chain_offset)
+
+    def sync_probe_offsets(self):
+        """Push synced probe offsets onto the wrapped Klipper [probe] object's attributes."""
+        probe = self._probe_object
+        if probe is None or self.probe_offset_tool is None:
+            return
+        ox, oy, oz = self.get_synced_probe_offsets()
+        targets = [probe]
+        probe_offsets_helper = getattr(probe, "probe_offsets", None)
+        if probe_offsets_helper is not None:
+            targets.append(probe_offsets_helper)
+        for target in targets:
+            for attr, val in (("x_offset", ox), ("y_offset", oy), ("z_offset", oz)):
+                if hasattr(target, attr):
+                    try:
+                        setattr(target, attr, val)
+                    except AttributeError:
+                        pass
+
+    def install_probe_offset_sync(self) -> bool:
+        """Wrap Klipper's [probe] get_offsets() so it supplies the calibrated probe
+        tool's offset dynamically at runtime."""
+        if self.probe_offset_tool is None:
+            return False
+        probe = self.printer.lookup_object("probe", None)
+        if probe is None:
+            if self.log is not None:
+                self.log.always(
+                    f"Kambium WARNING: sync_probe_offsets is enabled on tool "
+                    f"'{self.probe_offset_tool.name}', but no [probe] object was found."
+                )
+            return False
+        if self._probe_object is not probe:
+            self._probe_object = probe
+            self._orig_probe_get_offsets = getattr(probe, "get_offsets", None)
+            probe.get_offsets = self.get_synced_probe_offsets
+        self.sync_probe_offsets()
+        if self.log is not None:
+            ox, oy, oz = self.get_synced_probe_offsets()
+            self.log.info(
+                f"Kambium: Syncing [probe] offsets from tool '{self.probe_offset_tool.name}' "
+                f"-> ({ox}, {oy}, {oz})"
+            )
+        return True
 
     def get_active_offset_groups(self) -> dict[str, dict[str, typing.Any]]:
         """Arbitrate active root toolchangers by offset_group.
@@ -1116,6 +1233,7 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
         if tool is None and tc is not None:
             base_offset = tc.offset if tc.offset is not None else [0.0, 0.0, 0.0]
             tc.set_offset(self.offset_from_gcmd(gcmd, base_offset))
+            self.sync_probe_offsets()
             self.log.always(f"Toolchanger {tc.name} offset set to: {tc.offset}")
             if should_apply:
                 if not self.offset_transform.installed:
@@ -1138,6 +1256,7 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
             tool = self.get_tool_from_gcmd(gcmd)
         base_offset = tool.offset if tool.offset is not None else [0.0, 0.0, 0.0]
         tool.set_offset(self.offset_from_gcmd(gcmd, base_offset))
+        self.sync_probe_offsets()
         self.log.always(f"Tool {tool.name} offset set to: {tool.offset}")
         if should_apply:
             if not self.offset_transform.installed:
@@ -1224,6 +1343,8 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
             "apply_tool_offset": bool(self.uses_internal_tool_offset()),
             "applied_offset": self.offset_transform.active_offset,
             "offset_groups": offset_groups,
+            "probe_offset_tool": self.probe_offset_tool.name if self.probe_offset_tool is not None else "",
+            "synced_probe_offsets": list(self.get_synced_probe_offsets()) if self.probe_offset_tool is not None else None,
             "active_tool": active_tool_name,  # Active tool name for GCode compatibility.
             "active_tool_n": active_tool_number,  # Active tool number for GCode compatibility.
             "saved_fan_speed": self.saved_fan_speed,
