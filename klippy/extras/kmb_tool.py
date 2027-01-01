@@ -220,7 +220,8 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
                 if self._kambium.propagate_state and self.toolchanger:
                     self.toolchanger.state = self.toolchanger.StateType.CHANGING
                 if self._kambium.offset_transform.installed and self.apply_tool_offset:
-                    with self._kambium.offset_transform.scoped_frame() as frame:
+                    pending = (self.toolchanger, self) if self.toolchanger else None
+                    with self._kambium.offset_transform.scoped_frame(pending_selection=pending) as frame:
                         self.run_gcode_template("_tool_select_gcode")
                         explicit_offset_applied = bool(frame.get("explicit_apply", False))
                         if explicit_offset_applied:
@@ -321,7 +322,8 @@ class KambiumTool(KambiumBaseToolClass, KambiumConstantsClass):
             explicit_offset_applied = False
             try:
                 if self._kambium.offset_transform.installed and self.apply_tool_offset:
-                    with self._kambium.offset_transform.scoped_frame() as frame:
+                    pending = (self.toolchanger, self.TOOL_NONE) if self.toolchanger else None
+                    with self._kambium.offset_transform.scoped_frame(pending_selection=pending) as frame:
                         self.run_gcode_template("_tool_deselect_gcode")
                         explicit_offset_applied = bool(frame.get("explicit_apply", False))
                         if explicit_offset_applied:

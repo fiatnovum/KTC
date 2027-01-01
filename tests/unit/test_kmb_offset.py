@@ -252,6 +252,42 @@ class TestKambiumOffsetTransform(KambiumTestCase):
         self.assertEqual(kambium.global_offset, [2.0, -1.5, 0.75])
         self.assertEqual(kambium.offset_transform.active_offset, [2.0, -1.5, 0.75])
 
+    def test_live_global_offset_during_select_and_deselect_macros(self) -> None:
+        """KMB_TOOL_OFFSET_APPLY inside tool_select_gcode / tool_deselect_gcode sees the live pending selection."""
+        kambium, gmove, prev_transform, head_tc, t0, t1, bed_tc, plate_pei = self._build_with_offset(
+            with_bed=True,
+            select_gcode=(
+                "KMB_DISABLE_OFFSET AXIS=XY\n"
+                "KMB_TOOL_OFFSET_APPLY AXIS=Z\n"
+                "KMB_TOOL_OFFSET_APPLY"
+            ),
+            deselect_gcode="KMB_DISABLE_OFFSET AXIS=XY\nKMB_TOOL_OFFSET_APPLY",
+        )
+        plate_pei.set_offset([0.0, 0.0, 0.12])
+        plate_pei.select(final_selected=True)
+        t0.set_offset([1.0, -0.5, -0.25])
+
+        # During select, preview_global_offset and scoped commands (GROUP/TOOLCHANGER)
+        # include t0 even before selected_tool is committed
+        prev_selected = head_tc.selected_tool
+        with kambium.offset_transform.scoped_frame(pending_selection=(head_tc, t0)):
+            self.assertEqual(kambium.offset_transform.preview_global_offset(), [1.0, -0.5, -0.13])
+            self.harness.run_gcode("KMB_TOOL_OFFSET_APPLY GROUP=head")
+            self.assertEqual(kambium.offset_transform.active_offset, [1.0, -0.5, -0.25])
+            self.harness.run_gcode("KMB_TOOL_OFFSET_APPLY TOOLCHANGER=head_tc AXIS=Z")
+            self.assertEqual(kambium.offset_transform.active_offset, [1.0, -0.5, -0.25])
+            self.assertIs(head_tc.selected_tool, prev_selected)
+
+        # Full select macro applies live global offset (t0 + bed)
+        t0.select(final_selected=True)
+        self.assertEqual(kambium.global_offset, [1.0, -0.5, -0.13])
+        self.assertEqual(kambium.offset_transform.active_offset, [1.0, -0.5, -0.13])
+
+        # Full deselect macro applies live global offset without t0 (bed only)
+        t0.deselect()
+        self.assertEqual(kambium.global_offset, [0.0, 0.0, 0.12])
+        self.assertEqual(kambium.offset_transform.active_offset, [0.0, 0.0, 0.12])
+
 
 if __name__ == "__main__":
     unittest.main()

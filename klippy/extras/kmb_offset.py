@@ -104,11 +104,16 @@ class KambiumOffsetTransform:
             if callable(reset):
                 reset()
 
-    def push_frame(self, offset: typing.Optional[list[float]] = None):
+    def push_frame(
+        self,
+        offset: typing.Optional[list[float]] = None,
+        pending_selection: typing.Optional[tuple] = None,
+    ):
         """Push the current offset frame onto the stack and optionally switch to offset."""
         self._frame_stack.append({
             "offset": list(self._active_offset),
             "explicit_apply": False,
+            "pending_selection": pending_selection,
         })
         if offset is not None:
             self.set_active_offset(offset)
@@ -127,9 +132,48 @@ class KambiumOffsetTransform:
             self._frame_stack[-1]["explicit_apply"] = True
 
     @contextlib.contextmanager
-    def scoped_frame(self, offset: typing.Optional[list[float]] = None):
+    def with_pending_selection(self):
+        """Temporarily expose the active frame's pending_selection for live reads
+        without mutating persistent state or firing setters."""
+        pending = (
+            self._frame_stack[-1].get("pending_selection")
+            if self._frame_stack
+            else None
+        )
+        if pending is None:
+            yield
+            return
+        tc, tool = pending
+        if tc is None:
+            yield
+            return
+        old_selected = tc._selected_tool
+        root_tc = tc.get_root_toolchanger() if hasattr(tc, "get_root_toolchanger") else None
+        old_seq = root_tc._activation_seq if root_tc is not None else 0
+        tc._selected_tool = tool
+        if root_tc is not None and tool not in self.kambium.INVALID_TOOLS:
+            root_tc._activation_seq = self.kambium._activation_seq + 1
+        try:
+            yield
+        finally:
+            tc._selected_tool = old_selected
+            if root_tc is not None:
+                root_tc._activation_seq = old_seq
+
+    def preview_global_offset(self) -> list[float]:
+        """Compute global_offset including the active frame's pending_selection
+        without mutating persistent state or firing setters."""
+        with self.with_pending_selection():
+            return list(self.kambium.global_offset)
+
+    @contextlib.contextmanager
+    def scoped_frame(
+        self,
+        offset: typing.Optional[list[float]] = None,
+        pending_selection: typing.Optional[tuple] = None,
+    ):
         """Context manager guaranteeing the previous offset frame is restored on error."""
-        self.push_frame(offset)
+        self.push_frame(offset, pending_selection=pending_selection)
         frame = self._frame_stack[-1]
         try:
             yield frame
@@ -139,10 +183,10 @@ class KambiumOffsetTransform:
                 self.set_active_offset(frame["offset"])
 
     def sync_from_kambium(self):
-        """Apply Kambium's computed global_offset to this transform."""
+        """Apply Kambium's computed global_offset (including any pending selection) to this transform."""
         if not self._installed:
             return
-        self.set_active_offset(self.kambium.global_offset)
+        self.set_active_offset(self.preview_global_offset())
 
 
 def _resolve_scope_offset(
@@ -150,26 +194,29 @@ def _resolve_scope_offset(
 ) -> typing.Tuple[typing.Optional[list[float]], bool]:
     """Resolve an optional target scope (GLOBAL, GROUP, TOOLCHANGER, TOOL/T).
 
+    Uses the active frame's pending_selection so GROUP=, TOOLCHANGER=, GLOBAL=1,
+    and default scopes see live values during select()/deselect() macros.
     Returns (offset_list, had_explicit_scope).
     """
-    global_flag = gcmd.get("GLOBAL", None)
-    if global_flag is not None and kambium.parse_bool(str(global_flag)):
-        return list(kambium.global_offset), True
+    with kambium.offset_transform.with_pending_selection():
+        global_flag = gcmd.get("GLOBAL", None)
+        if global_flag is not None and kambium.parse_bool(str(global_flag)):
+            return list(kambium.global_offset), True
 
-    group_name = gcmd.get("GROUP", None)
-    if group_name is not None:
-        groups = kambium.get_active_offset_groups()
-        info = groups.get(str(group_name).strip())
-        return (list(info["offset"]) if info is not None else [0.0, 0.0, 0.0]), True
+        group_name = gcmd.get("GROUP", None)
+        if group_name is not None:
+            groups = kambium.get_active_offset_groups()
+            info = groups.get(str(group_name).strip())
+            return (list(info["offset"]) if info is not None else [0.0, 0.0, 0.0]), True
 
-    tc = kambium.get_toolchanger_from_gcmd(gcmd, explicit=True)
-    tool = kambium.get_tool_from_gcmd(gcmd, explicit=True)
-    if tool is not None:
-        return list(tool.effective_offset), True
-    if tc is not None:
-        return list(tc.effective_offset), True
+        tc = kambium.get_toolchanger_from_gcmd(gcmd, explicit=True)
+        tool = kambium.get_tool_from_gcmd(gcmd, explicit=True)
+        if tool is not None:
+            return list(tool.effective_offset), True
+        if tc is not None:
+            return list(tc.effective_offset), True
 
-    return None, False
+        return None, False
 
 
 def register_commands(kambium: "kmb.Kambium"):
@@ -218,7 +265,11 @@ def register_commands(kambium: "kmb.Kambium"):
             transform = kambium.offset_transform
             axes = _parse_axis_flags(gcmd)
             scope_offset, has_scope = _resolve_scope_offset(kambium, gcmd)
-            target = scope_offset if (has_scope and scope_offset is not None) else kambium.global_offset
+            target = (
+                scope_offset
+                if (has_scope and scope_offset is not None)
+                else transform.preview_global_offset()
+            )
             new_offset = transform.active_offset
             for i in range(3):
                 if axes[i]:
