@@ -222,6 +222,23 @@ class TestOffsetGroupsAndMigration(KambiumTestCase):
             self.harness.load_kambium_stack(num_tools=0)
         self.assertIn("init_global_offset", str(ctx.exception))
 
+    def test_unselected_root_toolchanger_base_offset_contributes(self) -> None:
+        """A root toolchanger with a non-zero base offset contributes even with no tool selected."""
+        kambium, head_tc, bed_tc, t0, plate_pei, _, _ = self._build_platforms()
+        head_tc.set_offset([1.5, -0.5, 0.25])
+        bed_tc.set_offset([9.0, 9.0, 0.1])  # offset_axes: Z -> [0.0, 0.0, 0.1]
+
+        # Neither platform has a selected tool, yet both non-zero masked base offsets contribute
+        self.assertEqual(kambium.global_offset, [1.5, -0.5, 0.35])
+
+        # Within the same group, a toolchanger with a selected tool wins over one with only a base offset
+        head_tc.offset_group = "shared"
+        bed_tc.offset_group = "shared"
+        self.assertEqual(kambium.global_offset, [1.5, -0.5, 0.25])
+        plate_pei.set_offset([0.0, 0.0, 0.2])
+        plate_pei.select(final_selected=True)
+        self.assertEqual(kambium.global_offset, [0.0, 0.0, 0.3])
+
     def test_tools_calibrate_rejects_tool_global(self) -> None:
         """TOOL=global is removed in kmb_tools_calibrate."""
         kambium, head_tc, bed_tc, t0, plate_pei, _, _ = self._build_platforms()

@@ -419,17 +419,27 @@ class Kambium(KambiumBaseClass, KambiumConstantsClass):
         """Arbitrate active root toolchangers by offset_group.
 
         Within the same offset_group, only the most recently activated root
-        toolchanger with a selected tool contributes. Across different groups,
-        contributions sum per axis.
+        toolchanger with a selected tool contributes; if none has a selected tool,
+        a root toolchanger with a non-zero effective_offset (e.g. base offset)
+        still contributes. Across different groups, contributions sum per axis.
         """
         winners: dict[str, "kmb_toolchanger.KambiumToolchanger"] = {}
         for root_tc in self.get_root_toolchangers():
-            if root_tc.selected_tool in self.INVALID_TOOLS:
+            has_tool = root_tc.selected_tool not in self.INVALID_TOOLS
+            eff = root_tc.effective_offset
+            has_offset = any(float(v) != 0.0 for v in eff)
+            if not has_tool and not has_offset:
                 continue
             group = root_tc.offset_group
             prev = winners.get(group)
-            if prev is None or root_tc._activation_seq > prev._activation_seq:
+            if prev is None:
                 winners[group] = root_tc
+            else:
+                prev_has_tool = prev.selected_tool not in self.INVALID_TOOLS
+                if has_tool and not prev_has_tool:
+                    winners[group] = root_tc
+                elif has_tool == prev_has_tool and root_tc._activation_seq > prev._activation_seq:
+                    winners[group] = root_tc
 
         result: dict[str, dict[str, typing.Any]] = {}
         for group, root_tc in winners.items():
